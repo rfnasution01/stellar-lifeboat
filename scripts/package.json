@@ -1,0 +1,16 @@
+{
+  "name": "lifeboat-scripts",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "e2e": "node testnet-e2e.mjs"
+  },
+  "dependencies": {
+    "@noble/curves": "^1.9.0",
+    "@noble/post-quantum": "0.4.1",
+    "@stellar/stellar-sdk": "17.4.0"
+  }
+}

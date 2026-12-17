@@ -1,0 +1,53 @@
+{
+  "network": "testnet",
+  "generatedAt": "2026-12-17T09:17:28.530Z",
+  "asset": {
+    "code": "TBILL",
+    "issuer": "GCVKF247UVPUUIPYG3IXSSRX5GHXW7NMDI77JCAEQAWMWJDK65J4LWNK",
+    "contract": "CASMKLK3KJNS2DTYOFSABMRSDFZVH3H7URKTZ4XEKGH62A2BPPSRR2DC"
+  },
+  "contracts": {
+    "recovery": "CCJSRBFVRSNAO2IMSBKRHCQB43ZF6JWOHGWYYYUGL33BF5YSHFXTJPZR",
+    "issuerAccount": "CBAYAFLNDEPLPYY6MINUQZAIT4XCV2OMDJVGITALDUYKSWK5AC6NJX74",
+    "newWallet": "CBI6I2NWR5GZYBOMIDSHBIVV5GVBRN6YUTJOPET7CAJGDJ5LA6URTX4Y"
+  },
+  "canary": {
+    "label": "LIFEBOAT canary v1",
+    "counter": 0,
+    "publicKey": "GCFX6F4W7NNEEY3G7S5ZMOKATZJSK6Y4CEUKSR552PECCWIFWMJEC6JT"
+  },
+  "finalState": {
+    "lostHolderBalance": "0",
+    "newWalletBalance": "9990000000",
+    "issuerMasterWeight": 0
+  },
+  "transactions": {
+    "issuer_flags": "27cd9affef3474acf0edbb3d79798859f5412679dc5331e2b033c88ccc4565c2",
+    "holder_trustline": "dee3a51866ba45f8964da3215a7bf78e9c26575f31f104a04394ba4e9ef60daf",
+    "holder2_trustline": "da0d120089b35acad9979c17e943b82faf73585f7b883c86fa91662a3d93c675",
+    "deploy_asset_contract": "ba7dc1e28a2b084b3995ae3d315e0f17ccf1509dcc2b3f2f009e6d76c4d7e2a4",
+    "upload_pq_account": "661e2aed1d3adf04965f587b6fa31842e2e178d652bd9ea1ed97c751154cff74",
+    "upload_recovery": "24ca8514cbb1c3df7836d447b72eb1c2860842dcafd219a8c543d3b1c7f9ddbd",
+    "deploy_issuer_account": "2ee3c3649a25fcf765991412318f67d144e5c7ad4cbfb72870afc69f32f5ba81",
+    "deploy_new_wallet": "f14460064286260107d9bd1fac617f2d88aa878c0b56f7958bad7126312741f1",
+    "deploy_recovery": "19a43e0a4f283b222e35890a8e0e983e7949b7577bd6c11e7e21d6b64bb5e6f3",
+    "set_admin": "a91c2f781bd37a35becc71de33076bbb5d1f43d0ccae530c69fad802853139a6",
+    "lock_issuer_key": "f5bf673627b459c3974fdd0e6dc5f407497cb12f4c97d54a3d73c5eda21fc221",
+    "mint_to_holder": "feae3cfe1678687871a95688b262869094a44053e8588a19e36f08c7c6d7ce84",
+    "mint_to_holder2": "710cb2415b16a3bea340e23cf74365aa8edf66574adbfe86020ddea67c57d4e5",
+    "register_holder": "7425c109a66376e3d0ca26a01e7d30a4930c92d1d42844e616e91a1d3af06454",
+    "register_holder2": "f84ed02ab9394d180a2226ea0c538493bfbcb3bc6be7cfa25f91e3507c6477ab",
+    "request_recovery": "67ee58c28c2b343e698e33fd113fbb2ac889c2946de62d96b62d9eaeb5f664b7",
+    "approve": "8d23d8728e62ec7dcb0687ad59600c7ba6645125710334ed68cc9475bcf3a038",
+    "execute": "99bbfd289a25dfc7916b8abdeb0375d5a794413db787e3d0c4e5c07702de73e9",
+    "spend_from_new_wallet": "c0a121a39ef8ee9d1b714cd6531b5df47da43dea0a638005edf2fd64d2ba8382",
+    "declare_qday": "c59379a71b8d495c6608d5ed221fdc504c11ae9898c6f788d686b547bc21d411",
+    "freeze_holder2": "27a00958882e6f897811b3019b8913ecbd158db438a63354314e9ebfc94f6c9a"
+  },
+  "rejectedInSimulation": {
+    "request signed by the wrong key": "HostError: Error(Crypto, InvalidInput)",
+    "execute before approval": "HostError: Error(Contract, #4)",
+    "execute during the waiting period": "HostError: Error(Contract, #5)",
+    "transfer by a frozen holder": "HostError: Error(Contract, #11)"
+  }
+}

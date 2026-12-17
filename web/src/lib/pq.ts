@@ -1,0 +1,17 @@
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa';
+import { getMessage } from '@noble/post-quantum/utils';
+
+export interface PqKey {
+  publicKey: Uint8Array;
+  secretKey: Uint8Array;
+}
+
+export function pqKey(): PqKey {
+  return ml_dsa65.keygen(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+/** FIPS 204 signature bound to a context string. */
+export function pqSign(key: PqKey, message: Uint8Array, context: string): Uint8Array {
+  const domain = getMessage(message, new TextEncoder().encode(context));
+  return ml_dsa65.internal.sign(key.secretKey, domain);
+}
