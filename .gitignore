@@ -1,0 +1,14 @@
+/target
+test_snapshots/
+node_modules/
+dist/
+
+# Secrets: key bundles hold private seeds
+.env
+.env*.local
+.stellar/
+*keys*.json
+*.secret.json
+
+.DS_Store
+Thumbs.db
