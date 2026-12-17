@@ -1,0 +1,530 @@
+import { useCallback, useEffect, useState } from 'react';
+import DropZone from '../components/DropZone';
+import Icon from '../components/Icon';
+import {
+  createBackup,
+  downloadBackup,
+  openBackup,
+  parseBackup,
+  MIN_PASSPHRASE,
+  type BackupFile,
+} from '../lib/backup';
+import {
+  addTrustline,
+  balanceOrNull,
+  executeRecovery,
+  holderStatus,
+  loadConfig,
+  objectToRequest,
+  register,
+  requestRecovery,
+  type HolderStatus,
+  type RecoveryConfig,
+} from '../lib/recovery';
+import type { PqKey } from '../lib/pq';
+import { approveAsTestIssuer, createTestAsset, isTestIssuer } from '../lib/testAsset';
+import { WalletSetupNeeded, type Wallet } from '../lib/wallet';
+
+/** Runs one action at a time and keeps the message of whatever failed. */
+type Run = (label: string, action: () => Promise<void>) => Promise<void>;
+
+const short = (id: string) => `${id.slice(0, 4)}…${id.slice(-4)}`;
+const amount = (stroops: bigint, code: string) =>
+  `${(Number(stroops) / 1e7).toLocaleString('en-US')} ${code}`;
+
+interface Props {
+  invite: string | null;
+  wallet: Wallet | null;
+  onConnect: () => void;
+  onWalletProblem: (reason: WalletSetupNeeded['reason']) => void;
+}
+
+export default function Investor({ invite, wallet, onConnect, onWalletProblem }: Props) {
+  const [contract, setContract] = useState(invite ?? '');
+  const [config, setConfig] = useState<RecoveryConfig | null>(null);
+  const [tab, setTab] = useState<'protect' | 'recover'>('protect');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const run: Run = useCallback(
+    async (label, action) => {
+      setBusy(label);
+      setError(null);
+      try {
+        await action();
+      } catch (err) {
+        if (err instanceof WalletSetupNeeded) onWalletProblem(err.reason);
+        else setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [onWalletProblem]
+  );
+
+  const open = useCallback(
+    (source: Wallet, id: string) =>
+      run('Opening', async () => {
+        setConfig(null);
+        setContract(id);
+        setConfig(await loadConfig(source.source, id.trim()));
+      }),
+    [run]
+  );
+
+  // An invite link opens its asset as soon as a wallet is connected.
+  useEffect(() => {
+    if (wallet && invite) void open(wallet, invite);
+  }, [wallet, invite, open]);
+
+  const testAsset = () =>
+    run('Creating a test asset (about 1 minute)', async () => {
+      const id = await createTestAsset(wallet!, (label) => setBusy(label));
+      setContract(id);
+      setConfig(await loadConfig(wallet!.source, id));
+    });
+
+  if (!wallet) {
+    return (
+      <main className="wrap narrow">
+        <section className="panel center">
+          <span className="choice-icon">
+            <Icon name="wallet" size={34} />
+          </span>
+          <h1>Connect your wallet</h1>
+          <button className="primary" onClick={onConnect}>
+            Connect wallet
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="wrap narrow">
+      {!config ? (
+        <section className="panel center">
+          <span className="choice-icon">
+            <Icon name="bank" size={34} />
+          </span>
+          <h1>Which asset?</h1>
+          <form
+            className="inline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void open(wallet, contract);
+            }}
+          >
+            <input
+              aria-label="Recovery ID"
+              placeholder="Recovery ID from your issuer (C…)"
+              value={contract}
+              onChange={(e) => setContract(e.target.value)}
+            />
+            <button className="primary" disabled={!!busy || !contract.trim()}>
+              Open
+            </button>
+          </form>
+          <span className="divider">or</span>
+          <button onClick={testAsset} disabled={!!busy}>
+            Use a test asset
+          </button>
+        </section>
+      ) : (
+        <>
+          <div className="asset-bar">
+            <span className="pill">
+              <b>{config.assetCode}</b> {short(config.contract)}
+            </span>
+            <button className="link" onClick={() => setConfig(null)} disabled={!!busy}>
+              Change
+            </button>
+          </div>
+
+          {config.qday && (
+            <p className="alert bad">Q-Day is on. New backups are closed for this asset.</p>
+          )}
+
+          <div className="tabs" role="group" aria-label="What do you want to do?">
+            <button aria-pressed={tab === 'protect'} onClick={() => setTab('protect')}>
+              <Icon name="shield" size={28} />
+              Protect
+            </button>
+            <button aria-pressed={tab === 'recover'} onClick={() => setTab('recover')}>
+              <Icon name="restore" size={28} />
+              Recover
+            </button>
+          </div>
+
+          {tab === 'protect' ? (
+            <Protect
+              key={wallet.address + config.contract}
+              wallet={wallet}
+              config={config}
+              busy={busy}
+              run={run}
+            />
+          ) : (
+            <Recover
+              key={wallet.address + config.contract}
+              wallet={wallet}
+              config={config}
+              busy={busy}
+              run={run}
+              onConnect={onConnect}
+              onContract={(id) => void open(wallet, id)}
+            />
+          )}
+        </>
+      )}
+
+      <div aria-live="polite">
+        {busy && (
+          <p className="busy">
+            <span className="spinner" /> {busy}…
+          </p>
+        )}
+        {error && (
+          <p className="alert bad" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </main>
+  );
+}
+
+interface FlowProps {
+  wallet: Wallet;
+  config: RecoveryConfig;
+  busy: string | null;
+  run: Run;
+}
+
+/** Numbered dots, so the user sees how far there is to go. */
+function Progress({ steps, current }: { steps: string[]; current: number }) {
+  return (
+    <ol className="dots">
+      {steps.map((label, i) => (
+        <li key={label} className={i < current ? 'done' : i === current ? 'active' : ''}>
+          <span>{i < current ? <Icon name="check" size={16} /> : i + 1}</span>
+          {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Protect({ wallet, config, busy, run }: FlowProps) {
+  const [status, setStatus] = useState<HolderStatus | null>(null);
+  const [passphrase, setPassphrase] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [created, setCreated] = useState<{ file: BackupFile; key: PqKey } | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+
+  const refresh = useCallback(
+    async () => setStatus(await holderStatus(wallet.source, config, wallet.address)),
+    [wallet, config]
+  );
+  useEffect(() => {
+    void run('Checking', refresh);
+  }, [refresh, run]);
+
+  if (!status) return null;
+
+  const create = () =>
+    run('Creating your backup', async () => {
+      const backup = await createBackup(config.contract, wallet.address, passphrase);
+      downloadBackup(backup.file);
+      setCreated(backup);
+      setConfirmed(false);
+    });
+
+  // Registration cannot be replaced, so prove the saved file opens before using it.
+  const confirm = (file: File) =>
+    run('Checking the file', async () => {
+      const key = await openBackup(parseBackup(await file.text()), passphrase);
+      if (key.publicKey.join() !== created!.key.publicKey.join()) {
+        throw new Error('Wrong file. Choose the one you just downloaded.');
+      }
+      setConfirmed(true);
+    });
+
+  const protect = () =>
+    run('Protecting your wallet', async () => {
+      await register(wallet.source, config, wallet.address, created!.key);
+      await refresh();
+    });
+
+  const object = () =>
+    run('Objecting', async () => {
+      await objectToRequest(wallet.source, config, wallet.address);
+      await refresh();
+    });
+
+  const startOver = () => {
+    setCreated(null);
+    setConfirmed(false);
+  };
+
+  const ready = passphrase.length >= MIN_PASSPHRASE && passphrase === repeat;
+  const step = confirmed ? 2 : created ? 1 : 0;
+
+  return (
+    <section className="panel center">
+      <span className="big">{amount(status.balance, config.assetCode)}</span>
+      <span className={`badge ${status.registered ? 'ok' : 'warn'}`}>
+        {status.registered ? 'Protected' : 'Not protected'}
+      </span>
+
+      {status.request && (
+        <div className="alert bad">
+          <p>
+            Someone wants to move this to <code>{short(status.request.destination)}</code>
+          </p>
+          <button onClick={object} disabled={!!busy || status.request.objected || config.qday}>
+            {status.request.objected ? 'Objection sent' : 'Not me'}
+          </button>
+        </div>
+      )}
+
+      {status.registered ? (
+        <>
+          <span className="success">
+            <Icon name="shield" size={44} />
+          </span>
+          <p>Keep your backup file and passphrase safe. You need both.</p>
+        </>
+      ) : (
+        !config.qday && (
+          <>
+            <Progress steps={['Passphrase', 'Check file', 'Protect']} current={step} />
+
+            {step === 0 && (
+              <>
+                <input
+                  type="password"
+                  aria-label="Passphrase"
+                  placeholder={`Passphrase (${MIN_PASSPHRASE}+ characters)`}
+                  autoComplete="new-password"
+                  value={passphrase}
+                  onChange={(e) => setPassphrase(e.target.value)}
+                />
+                <input
+                  type="password"
+                  aria-label="Repeat passphrase"
+                  placeholder="Repeat passphrase"
+                  autoComplete="new-password"
+                  value={repeat}
+                  onChange={(e) => setRepeat(e.target.value)}
+                />
+                <button className="primary" onClick={create} disabled={!!busy || !ready}>
+                  Download backup
+                </button>
+                <small>Forgotten passphrases can’t be reset.</small>
+              </>
+            )}
+
+            {step === 1 && (
+              <>
+                <DropZone
+                  label="Backup file to confirm"
+                  text="Drop the file you just downloaded"
+                  disabled={!!busy}
+                  onPick={confirm}
+                />
+                <button className="link" onClick={startOver}>
+                  Start over
+                </button>
+              </>
+            )}
+
+            {step === 2 && (
+              <>
+                <button className="primary" onClick={protect} disabled={!!busy}>
+                  Protect my wallet
+                </button>
+                <small>This backup can’t be changed later.</small>
+              </>
+            )}
+          </>
+        )
+      )}
+    </section>
+  );
+}
+
+function Recover({
+  wallet,
+  config,
+  busy,
+  run,
+  onConnect,
+  onContract,
+}: FlowProps & { onConnect: () => void; onContract: (id: string) => void }) {
+  const [file, setFile] = useState<BackupFile | null>(null);
+  const [passphrase, setPassphrase] = useState('');
+  const [status, setStatus] = useState<HolderStatus | null>(null);
+  /** `null` while this wallet has no trustline for the asset. */
+  const [mine, setMine] = useState<bigint | null>(null);
+  const [recovered, setRecovered] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const refresh = useCallback(
+    async (holder: string) => {
+      setStatus(await holderStatus(wallet.source, config, holder));
+      setMine(await balanceOrNull(wallet.source, config, wallet.address));
+    },
+    [wallet, config]
+  );
+
+  const pick = (picked: File) =>
+    run('Reading the file', async () => {
+      const backup = parseBackup(await picked.text());
+      if (backup.contract !== config.contract) {
+        setFile(null);
+        onContract(backup.contract);
+        throw new Error('That file is for another asset. It is open now: drop it again.');
+      }
+      setRecovered(false);
+      setFile(backup);
+      await refresh(backup.holder);
+    });
+
+  const trust = () =>
+    run('Preparing your wallet', async () => {
+      await addTrustline(wallet.source, config);
+      await refresh(file!.holder);
+    });
+
+  const request = () =>
+    run('Sending your request', async () => {
+      const key = await openBackup(file!, passphrase);
+      await requestRecovery(wallet.source, config, file!.holder, wallet.address, key);
+      await refresh(file!.holder);
+    });
+
+  const approve = () =>
+    run('Approving', async () => {
+      await approveAsTestIssuer(config, file!.holder, status!.request!.destination);
+      await refresh(file!.holder);
+    });
+
+  const execute = () =>
+    run('Moving your balance', async () => {
+      await executeRecovery(wallet.source, config, file!.holder);
+      // Read the new balance first, so "done" never appears with a stale amount.
+      const [holder, received] = await Promise.all([
+        holderStatus(wallet.source, config, file!.holder),
+        balanceOrNull(wallet.source, config, wallet.address),
+      ]);
+      setStatus(holder);
+      setMine(received);
+      setRecovered(true);
+    });
+
+  if (!file || !status) {
+    return (
+      <section className="panel center">
+        <DropZone label="Backup file" text="Drop your backup file" disabled={!!busy} onPick={pick} />
+      </section>
+    );
+  }
+
+  const pending = status.request;
+  const mineRequested = pending?.destination === wallet.address;
+  // A few extra seconds because ledger time trails the browser clock.
+  const wait = pending?.readyAt ? Math.ceil(pending.readyAt + 8 - now / 1000) : 0;
+  const step = recovered ? 3 : mineRequested ? (pending!.readyAt === null ? 1 : 2) : 0;
+
+  return (
+    <section className="panel center">
+      <span className="big">
+        {recovered
+          ? amount(mine ?? 0n, config.assetCode)
+          : amount(status.balance, config.assetCode)}
+      </span>
+      <span className="pill">
+        {short(file.holder)} → {short(wallet.address)}
+      </span>
+
+      {!recovered && file.holder === wallet.address ? (
+        <>
+          <p>Connect your new wallet.</p>
+          <button className="primary" onClick={onConnect}>
+            Switch wallet
+          </button>
+        </>
+      ) : !recovered && !status.registered ? (
+        <p className="alert warn">No backup is registered for that wallet.</p>
+      ) : !recovered && mine === null ? (
+        <button className="primary" onClick={trust} disabled={!!busy}>
+          Allow this wallet to receive {config.assetCode}
+        </button>
+      ) : (
+        <>
+          <Progress steps={['Request', 'Approval', 'Receive']} current={step} />
+
+          {step === 0 && (
+            <>
+              <input
+                type="password"
+                aria-label="Backup passphrase"
+                placeholder="Backup passphrase"
+                autoComplete="current-password"
+                value={passphrase}
+                onChange={(e) => setPassphrase(e.target.value)}
+              />
+              <button className="primary" onClick={request} disabled={!!busy || !passphrase}>
+                Request recovery
+              </button>
+            </>
+          )}
+
+          {step === 1 && (
+            <>
+              <p>
+                {pending!.objected
+                  ? 'The old wallet objected. The issuer will decide.'
+                  : 'Waiting for your issuer.'}
+              </p>
+              <div className="buttons">
+                <button
+                  onClick={() => run('Checking', () => refresh(file.holder))}
+                  disabled={!!busy}
+                >
+                  Check again
+                </button>
+                {isTestIssuer(config.contract) && (
+                  <button className="primary" onClick={approve} disabled={!!busy}>
+                    Approve as test issuer
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          {step === 2 && (
+            <button className="primary" onClick={execute} disabled={!!busy || wait > 0}>
+              {wait > 0 ? `Ready in ${wait}s` : 'Receive my assets'}
+            </button>
+          )}
+
+          {step === 3 && (
+            <>
+              <span className="success">
+                <Icon name="check" size={44} />
+              </span>
+              <p>Recovered. Now protect this new wallet.</p>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

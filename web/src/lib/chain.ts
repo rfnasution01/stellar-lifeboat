@@ -4,6 +4,7 @@ import {
   Keypair,
   Networks,
   Operation,
+  Transaction,
   TransactionBuilder,
   authorizeEntry,
   nativeToScVal,
@@ -14,6 +15,21 @@ import {
 import { pqSign, type PqKey } from './pq';
 
 const PASSPHRASE = Networks.TESTNET;
+/** A wallet that signs outside this app, such as a browser extension. */
+export interface ExternalSigner {
+  publicKey(): string;
+  signExternally(tx: Transaction): Promise<Transaction>;
+}
+export type Source = Keypair | ExternalSigner;
+
+async function signed(source: Source, tx: Transaction) {
+  if (source instanceof Keypair) {
+    tx.sign(source);
+    return tx;
+  }
+  return source.signExternally(tx);
+}
+
 export const server = new rpc.Server('https://soroban-testnet.stellar.org');
 
 export const bytes = (value: Uint8Array) => nativeToScVal(value, { type: 'bytes' });
@@ -28,7 +44,7 @@ export const call = (
   auth?: xdr.SorobanAuthorizationEntry[]
 ) => Operation.invokeContractFunction({ contract, function: fn, args, auth });
 
-async function build(source: Keypair, operations: xdr.Operation[]) {
+async function build(source: Source, operations: xdr.Operation[]) {
   const account = await server.getAccount(source.publicKey());
   const builder = new TransactionBuilder(account, {
     fee: '1000000',
@@ -38,7 +54,7 @@ async function build(source: Keypair, operations: xdr.Operation[]) {
   return builder.setTimeout(120).build();
 }
 
-async function send(tx: ReturnType<TransactionBuilder['build']>) {
+async function send(tx: Transaction) {
   const sent = await server.sendTransaction(tx);
   if (sent.status === 'ERROR') throw new Error('Testnet refused the transaction. Try again.');
   const result = await server.pollTransaction(sent.hash, { attempts: 60 });
@@ -48,33 +64,32 @@ async function send(tx: ReturnType<TransactionBuilder['build']>) {
 
 /** Classic operations; `signers` covers operations with their own source account. */
 export async function classic(
-  source: Keypair,
+  source: Source,
   operations: xdr.Operation[],
   signers: Keypair[] = []
 ) {
-  const tx = await build(source, operations);
-  tx.sign(source, ...signers);
+  const tx = await signed(source, await build(source, operations));
+  if (signers.length) tx.sign(...signers);
   return send(tx);
 }
 
-export async function soroban(source: Keypair, operation: xdr.Operation) {
+export async function soroban(source: Source, operation: xdr.Operation) {
   const tx = await server.prepareTransaction(await build(source, [operation]));
-  tx.sign(source);
-  return send(tx);
+  return send(await signed(source, tx));
 }
 
-export async function simulate(source: Keypair, operation: xdr.Operation) {
+export async function simulate(source: Source, operation: xdr.Operation) {
   return server.simulateTransaction(await build(source, [operation]));
 }
 
-export async function read(source: Keypair, contract: string, fn: string, args: xdr.ScVal[]) {
+export async function read(source: Source, contract: string, fn: string, args: xdr.ScVal[]) {
   const sim = await simulate(source, call(contract, fn, args));
   if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
   return scValToNative(sim.result!.retval);
 }
 
 /** Throws unless the call is refused for the stated reason, e.g. "Contract, #4". */
-export async function expectRejection(source: Keypair, operation: xdr.Operation, reason: string) {
+export async function expectRejection(source: Source, operation: xdr.Operation, reason: string) {
   const sim = await simulate(source, operation);
   if (!rpc.Api.isSimulationError(sim)) throw new Error('This call should have been rejected.');
   const error = sim.error.split('\n')[0];
@@ -83,7 +98,7 @@ export async function expectRejection(source: Keypair, operation: xdr.Operation,
 
 /** Invokes a function that needs authorization from an ML-DSA smart account. */
 export async function pqCall(
-  feePayer: Keypair,
+  feePayer: Source,
   account: string,
   key: PqKey,
   contract: string,

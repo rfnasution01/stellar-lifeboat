@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@noble/post-quantum": "0.4.1",
+    "@stellar/freighter-api": "^6.0.1",
     "@stellar/stellar-sdk": "17.4.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

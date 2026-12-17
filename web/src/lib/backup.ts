@@ -1,0 +1,101 @@
+// The backup key file: the ML-DSA seed, encrypted with the investor's passphrase.
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa';
+import type { PqKey } from './pq';
+
+export const MIN_PASSPHRASE = 10;
+const ITERATIONS = 600_000;
+
+export interface BackupFile {
+  type: 'lifeboat-backup';
+  version: 1;
+  /** Public details, so recovery needs nothing but this file and the passphrase. */
+  contract: string;
+  holder: string;
+  salt: string;
+  iv: string;
+  seed: string;
+}
+
+type Bytes = Uint8Array<ArrayBuffer>;
+
+const toHex = (value: Uint8Array) =>
+  Array.from(value, (b) => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (hex: string): Bytes =>
+  new Uint8Array((hex.match(/../g) ?? []).map((pair) => parseInt(pair, 16)));
+const random = (length: number): Bytes => crypto.getRandomValues(new Uint8Array(length));
+
+async function deriveKey(passphrase: string, salt: Bytes) {
+  const material = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(passphrase),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ITERATIONS },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+export async function createBackup(contract: string, holder: string, passphrase: string) {
+  const seed = random(32);
+  const salt = random(16);
+  const iv = random(12);
+  const encrypted = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    await deriveKey(passphrase, salt),
+    seed
+  );
+  const file: BackupFile = {
+    type: 'lifeboat-backup',
+    version: 1,
+    contract,
+    holder,
+    salt: toHex(salt),
+    iv: toHex(iv),
+    seed: toHex(new Uint8Array(encrypted)),
+  };
+  return { file, key: ml_dsa65.keygen(seed) as PqKey };
+}
+
+export function parseBackup(text: string): BackupFile {
+  let data: Partial<BackupFile>;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('This is not a Lifeboat backup file.');
+  }
+  const complete = data.contract && data.holder && data.salt && data.iv && data.seed;
+  if (data.type !== 'lifeboat-backup' || data.version !== 1 || !complete) {
+    throw new Error('This is not a Lifeboat backup file.');
+  }
+  return data as BackupFile;
+}
+
+export async function openBackup(file: BackupFile, passphrase: string): Promise<PqKey> {
+  try {
+    const seed = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromHex(file.iv) },
+      await deriveKey(passphrase, fromHex(file.salt)),
+      fromHex(file.seed)
+    );
+    return ml_dsa65.keygen(new Uint8Array(seed));
+  } catch {
+    throw new Error('Wrong passphrase, or the file is damaged.');
+  }
+}
+
+export function downloadBackup(file: BackupFile) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `lifeboat-backup-${file.holder.slice(0, 6)}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}

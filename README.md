@@ -4,7 +4,9 @@ Account recovery for holders of tokenized assets on Stellar, using a backup post
 (ML-DSA-65, NIST FIPS 204) that keeps working even if Ed25519 is broken.
 
 **Status: work in progress.** Contracts, unit tests and a scripted end-to-end flow on Testnet work.
-The web demo runs a guided flow with throwaway accounts. Wallet connection is not built yet.
+The web app has a guided demo and an investor page (Freighter or a temporary Testnet wallet) to set
+up a backup key and recover with it. The issuer page is not built yet; the investor page can create
+a disposable test asset and approve requests for that asset only.
 
 ## Try the web demo
 

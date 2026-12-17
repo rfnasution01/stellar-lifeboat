@@ -9,7 +9,19 @@ import {
   Operation,
   StrKey,
 } from '@stellar/stellar-sdk';
-import { addr, bytes, call, classic, i128, pqCall, read, server, soroban, u64 } from './chain';
+import {
+  addr,
+  bytes,
+  call,
+  classic,
+  i128,
+  pqCall,
+  read,
+  server,
+  soroban,
+  u64,
+  type Source,
+} from './chain';
 import { pqKey, pqSign, type PqKey } from './pq';
 
 /** Contract code already uploaded to Testnet (see deployments/testnet.json). */
@@ -26,7 +38,7 @@ export interface Sandbox {
   /** Only pays fees. It has no authority over anything. */
   relayer: Keypair;
   /** The investor's ordinary Ed25519 account. */
-  holder: Keypair;
+  holder: Source;
   issuerKey: PqKey;
   backupKey: PqKey;
   issuerAccount: string;
@@ -57,27 +69,27 @@ async function deploy(
   return { hash, id: Address.fromScVal(result.returnValue!).toString() };
 }
 
-export async function createSandbox(log: Log): Promise<Sandbox> {
+/** `investor` lets a real wallet receive the test asset; by default one is generated. */
+export async function createSandbox(log: Log, investor?: Source): Promise<Sandbox> {
   const issuer = Keypair.random();
   const relayer = Keypair.random();
-  const holder = Keypair.random();
+  const holder = investor ?? Keypair.random();
   const issuerKey = pqKey();
 
-  log('Funding three throwaway Testnet accounts');
-  await Promise.all([issuer, relayer, holder].map((kp) => server.fundAddress(kp.publicKey())));
+  log('Funding throwaway Testnet accounts');
+  const fresh = [issuer, relayer, ...(investor ? [] : [holder])];
+  await Promise.all(fresh.map((kp) => server.fundAddress(kp.publicKey())));
 
   const asset = new Asset('TBILL', issuer.publicKey());
   const assetId = asset.contractId(Networks.TESTNET);
 
-  const issued = await classic(
-    issuer,
-    [
-      Operation.setOptions({ setFlags: AuthRevocableFlag | AuthClawbackEnabledFlag }),
-      Operation.changeTrust({ asset, source: holder.publicKey() }),
-    ],
-    [holder]
-  );
-  log('Issuer enables clawback, investor adds a trustline', issued.hash);
+  const flagged = await classic(issuer, [
+    Operation.setOptions({ setFlags: AuthRevocableFlag | AuthClawbackEnabledFlag }),
+  ]);
+  log('Issuer enables clawback', flagged.hash);
+
+  const trusted = await classic(holder, [Operation.changeTrust({ asset })]);
+  log('Investor adds a trustline', trusted.hash);
 
   const sac = await soroban(issuer, Operation.createStellarAssetContract({ asset }));
   log('Asset contract deployed', sac.hash);
