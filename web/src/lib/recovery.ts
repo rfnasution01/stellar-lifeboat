@@ -21,7 +21,8 @@ export interface PendingRequest {
 }
 
 export interface HolderStatus {
-  balance: bigint;
+  /** `null` while the account has no trustline for the asset. */
+  balance: bigint | null;
   registered: boolean;
   request: PendingRequest | null;
 }
@@ -83,7 +84,7 @@ export async function holderStatus(
     read(source, config.contract, 'request', [addr(holder)]),
   ]);
   return {
-    balance: balance ?? 0n,
+    balance,
     registered: Boolean(record),
     request: request
       ? {

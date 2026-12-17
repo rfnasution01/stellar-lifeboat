@@ -39,7 +39,9 @@ export default function Home() {
           </span>
           <h2>I issue an asset</h2>
           <p>Approve recoveries.</p>
-          <span className="pill">Coming soon</span>
+          <a className="button" href="#/issuer">
+            Set up →
+          </a>
         </article>
       </section>
     </main>

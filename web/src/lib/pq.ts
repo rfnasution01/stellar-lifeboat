@@ -6,8 +6,10 @@ export interface PqKey {
   secretKey: Uint8Array;
 }
 
+export const pqKeyFromSeed = (seed: Uint8Array): PqKey => ml_dsa65.keygen(seed);
+
 export function pqKey(): PqKey {
-  return ml_dsa65.keygen(crypto.getRandomValues(new Uint8Array(32)));
+  return pqKeyFromSeed(crypto.getRandomValues(new Uint8Array(32)));
 }
 
 /** FIPS 204 signature bound to a context string. */

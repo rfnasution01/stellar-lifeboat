@@ -1,6 +1,5 @@
 // The backup key file: the ML-DSA seed, encrypted with the investor's passphrase.
-import { ml_dsa65 } from '@noble/post-quantum/ml-dsa';
-import type { PqKey } from './pq';
+import { pqKeyFromSeed, type PqKey } from './pq';
 
 export const MIN_PASSPHRASE = 10;
 const ITERATIONS = 600_000;
@@ -41,7 +40,8 @@ async function deriveKey(passphrase: string, salt: Bytes) {
   );
 }
 
-export async function createBackup(contract: string, holder: string, passphrase: string) {
+/** A new random seed, and the same seed encrypted for storing in a file. */
+export async function sealSeed(passphrase: string) {
   const seed = random(32);
   const salt = random(16);
   const iv = random(12);
@@ -50,16 +50,31 @@ export async function createBackup(contract: string, holder: string, passphrase:
     await deriveKey(passphrase, salt),
     seed
   );
-  const file: BackupFile = {
-    type: 'lifeboat-backup',
-    version: 1,
-    contract,
-    holder,
-    salt: toHex(salt),
-    iv: toHex(iv),
-    seed: toHex(new Uint8Array(encrypted)),
+  return {
+    seed,
+    sealed: { salt: toHex(salt), iv: toHex(iv), seed: toHex(new Uint8Array(encrypted)) },
   };
-  return { file, key: ml_dsa65.keygen(seed) as PqKey };
+}
+
+export type Sealed = Pick<BackupFile, 'salt' | 'iv' | 'seed'>;
+
+export async function openSeed(file: Sealed, passphrase: string): Promise<Uint8Array> {
+  try {
+    const seed = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromHex(file.iv) },
+      await deriveKey(passphrase, fromHex(file.salt)),
+      fromHex(file.seed)
+    );
+    return new Uint8Array(seed);
+  } catch {
+    throw new Error('Wrong passphrase, or the file is damaged.');
+  }
+}
+
+export async function createBackup(contract: string, holder: string, passphrase: string) {
+  const { seed, sealed } = await sealSeed(passphrase);
+  const file: BackupFile = { type: 'lifeboat-backup', version: 1, contract, holder, ...sealed };
+  return { file, key: pqKeyFromSeed(seed) };
 }
 
 export function parseBackup(text: string): BackupFile {
@@ -77,25 +92,19 @@ export function parseBackup(text: string): BackupFile {
 }
 
 export async function openBackup(file: BackupFile, passphrase: string): Promise<PqKey> {
-  try {
-    const seed = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: fromHex(file.iv) },
-      await deriveKey(passphrase, fromHex(file.salt)),
-      fromHex(file.seed)
-    );
-    return ml_dsa65.keygen(new Uint8Array(seed));
-  } catch {
-    throw new Error('Wrong passphrase, or the file is damaged.');
-  }
+  return pqKeyFromSeed(await openSeed(file, passphrase));
 }
 
-export function downloadBackup(file: BackupFile) {
+export function downloadJson(data: object, name: string) {
   const url = URL.createObjectURL(
-    new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })
+    new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
   );
   const link = document.createElement('a');
   link.href = url;
-  link.download = `lifeboat-backup-${file.holder.slice(0, 6)}.json`;
+  link.download = name;
   link.click();
   URL.revokeObjectURL(url);
 }
+
+export const downloadBackup = (file: BackupFile) =>
+  downloadJson(file, `lifeboat-backup-${file.holder.slice(0, 6)}.json`);

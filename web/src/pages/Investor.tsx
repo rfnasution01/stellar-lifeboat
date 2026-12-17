@@ -29,8 +29,8 @@ import { WalletSetupNeeded, type Wallet } from '../lib/wallet';
 type Run = (label: string, action: () => Promise<void>) => Promise<void>;
 
 const short = (id: string) => `${id.slice(0, 4)}…${id.slice(-4)}`;
-const amount = (stroops: bigint, code: string) =>
-  `${(Number(stroops) / 1e7).toLocaleString('en-US')} ${code}`;
+const amount = (stroops: bigint | null, code: string) =>
+  `${(Number(stroops ?? 0n) / 1e7).toLocaleString('en-US')} ${code}`;
 
 interface Props {
   invite: string | null;
@@ -286,6 +286,21 @@ function Protect({ wallet, config, busy, run }: FlowProps) {
             {status.request.objected ? 'Objection sent' : 'Not me'}
           </button>
         </div>
+      )}
+
+      {status.balance === null && (
+        <button
+          className="primary"
+          disabled={!!busy}
+          onClick={() =>
+            run('Preparing your wallet', async () => {
+              await addTrustline(wallet.source, config);
+              await refresh();
+            })
+          }
+        >
+          Allow this wallet to receive {config.assetCode}
+        </button>
       )}
 
       {status.registered ? (

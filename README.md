@@ -4,9 +4,17 @@ Account recovery for holders of tokenized assets on Stellar, using a backup post
 (ML-DSA-65, NIST FIPS 204) that keeps working even if Ed25519 is broken.
 
 **Status: work in progress.** Contracts, unit tests and a scripted end-to-end flow on Testnet work.
-The web app has a guided demo and an investor page (Freighter or a temporary Testnet wallet) to set
-up a backup key and recover with it. The issuer page is not built yet; the investor page can create
-a disposable test asset and approve requests for that asset only.
+The web app has three parts:
+
+- **Issuer** (`#/issuer`): create a clawback-enabled asset, share an invite link, send tokens, and
+  approve or reject recoveries. Authority is an ML-DSA key in a passphrase-encrypted file.
+- **Investor** (`#/investor`): connect Freighter or a temporary Testnet wallet, create a backup key
+  file, and recover with it.
+- **Demo** (`#/demo`): a guided run playing both sides.
+
+The request list is built from contract events, which Testnet RPC keeps for about 7 days; older
+investors can be looked up by address. Only assets created here can be protected, because clawback
+must be on before investors add their trustlines.
 
 ## Try the web demo
 

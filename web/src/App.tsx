@@ -4,6 +4,7 @@ import WalletHelp from './components/WalletHelp';
 import Demo from './pages/Demo';
 import Home from './pages/Home';
 import Investor from './pages/Investor';
+import Issuer from './pages/Issuer';
 import { connectFreighter, temporaryWallet, WalletSetupNeeded, type Wallet } from './lib/wallet';
 
 const REPO = 'https://github.com/rfnasution01/stellar-lifeboat';
@@ -25,6 +26,7 @@ function useRoute() {
 
 const LINKS = [
   { path: '/investor', label: 'My assets' },
+  { path: '/issuer', label: 'Issuer' },
   { path: '/demo', label: 'How it works' },
 ];
 
@@ -96,6 +98,8 @@ export default function App() {
           onConnect={openPicker}
           onWalletProblem={setHelp}
         />
+      ) : path === '/issuer' ? (
+        <Issuer />
       ) : path === '/demo' ? (
         <Demo />
       ) : (

@@ -69,27 +69,32 @@ async function deploy(
   return { hash, id: Address.fromScVal(result.returnValue!).toString() };
 }
 
-/** `investor` lets a real wallet receive the test asset; by default one is generated. */
-export async function createSandbox(log: Log, investor?: Source): Promise<Sandbox> {
+interface AssetOptions {
+  code: string;
+  delaySeconds: number;
+  issuerKey: PqKey;
+}
+
+/**
+ * Creates a clawback-enabled asset administered by a new recovery contract, then disables the
+ * issuer account's Ed25519 key. From then on only the ML-DSA issuer key has authority.
+ */
+export async function launchAsset(
+  relayer: Keypair,
+  { code, delaySeconds, issuerKey }: AssetOptions,
+  log: Log
+) {
   const issuer = Keypair.random();
-  const relayer = Keypair.random();
-  const holder = investor ?? Keypair.random();
-  const issuerKey = pqKey();
+  log('Creating the issuer account');
+  await server.fundAddress(issuer.publicKey());
 
-  log('Funding throwaway Testnet accounts');
-  const fresh = [issuer, relayer, ...(investor ? [] : [holder])];
-  await Promise.all(fresh.map((kp) => server.fundAddress(kp.publicKey())));
-
-  const asset = new Asset('TBILL', issuer.publicKey());
+  const asset = new Asset(code, issuer.publicKey());
   const assetId = asset.contractId(Networks.TESTNET);
 
   const flagged = await classic(issuer, [
     Operation.setOptions({ setFlags: AuthRevocableFlag | AuthClawbackEnabledFlag }),
   ]);
   log('Issuer enables clawback', flagged.hash);
-
-  const trusted = await classic(holder, [Operation.changeTrust({ asset })]);
-  log('Investor adds a trustline', trusted.hash);
 
   const sac = await soroban(issuer, Operation.createStellarAssetContract({ asset }));
   log('Asset contract deployed', sac.hash);
@@ -101,7 +106,7 @@ export async function createSandbox(log: Log, investor?: Source): Promise<Sandbo
     addr(assetId),
     addr(account.id),
     bytes(StrKey.decodeEd25519PublicKey(CANARY)),
-    u64(BigInt(DELAY_SECONDS)),
+    u64(BigInt(delaySeconds)),
   ]);
   log('Recovery contract deployed', recovery.hash);
 
@@ -111,7 +116,30 @@ export async function createSandbox(log: Log, investor?: Source): Promise<Sandbo
   const locked = await classic(issuer, [Operation.setOptions({ masterWeight: 0 })]);
   log("Issuer's Ed25519 key disabled", locked.hash);
 
-  const minted = await pqCall(relayer, account.id, issuerKey, recovery.id, 'mint', [
+  return { issuer, asset, assetId, issuerAccount: account.id, recovery: recovery.id };
+}
+
+/** `investor` lets a real wallet receive the test asset; by default one is generated. */
+export async function createSandbox(log: Log, investor?: Source): Promise<Sandbox> {
+  const relayer = Keypair.random();
+  const holder = investor ?? Keypair.random();
+  const issuerKey = pqKey();
+
+  log('Funding throwaway Testnet accounts');
+  const fresh = [relayer, ...(investor ? [] : [holder])];
+  await Promise.all(fresh.map((kp) => server.fundAddress(kp.publicKey())));
+
+  const options = { code: 'TBILL', delaySeconds: DELAY_SECONDS, issuerKey };
+  const { issuer, asset, assetId, issuerAccount, recovery } = await launchAsset(
+    relayer,
+    options,
+    log
+  );
+
+  const trusted = await classic(holder, [Operation.changeTrust({ asset })]);
+  log('Investor adds a trustline', trusted.hash);
+
+  const minted = await pqCall(relayer, issuerAccount, issuerKey, recovery, 'mint', [
     addr(holder.publicKey()),
     i128(AMOUNT),
   ]);
@@ -123,9 +151,9 @@ export async function createSandbox(log: Log, investor?: Source): Promise<Sandbo
     holder,
     issuerKey,
     backupKey: pqKey(),
-    issuerAccount: account.id,
+    issuerAccount,
     asset: assetId,
-    recovery: recovery.id,
+    recovery,
   };
 }
 

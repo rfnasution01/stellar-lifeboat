@@ -804,3 +804,71 @@ input {
 .wrap.demo {
   width: min(820px, 100% - 32px);
 }
+
+/* Issuer */
+select {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px 'Inter', sans-serif;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.panel + .panel,
+.panel + .log {
+  margin-top: 14px;
+}
+
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+
+.requests li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.requests li > span:first-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.send {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px auto;
+  gap: 8px;
+}
+
+.panel p.good {
+  color: var(--ok);
+}
+
+@media (max-width: 520px) {
+  .send {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
