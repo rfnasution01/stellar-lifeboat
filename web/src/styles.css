@@ -1060,3 +1060,7 @@ select {
 .freeze h3 {
   font-size: 16px;
 }
+
+.alert + .tabs {
+  margin-top: 12px;
+}

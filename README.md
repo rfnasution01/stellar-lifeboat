@@ -71,12 +71,18 @@ The balance is now on the **New** account.
 
 **A request you did not make?** Open **Protect** with the old wallet and click **Not me**.
 
-## If quantum computers break today's wallets
+## If quantum computers break today’s wallets
 
 Stellar wallets use a kind of signature that powerful quantum computers could one day fake. If that
-happens, the issuer can switch on emergency mode ("Q-Day"). Balances of protected investors can then
-be frozen, and recovery only accepts new quantum-safe wallets. The web app cannot create those
-wallets for investors yet; only the demo shows this full path.
+happens, the issuer opens **Issuer** → **Emergency** and declares **Q-Day** (this cannot be undone).
+
+- New backups close, and investors see a notice.
+- The issuer can **Freeze** protected investors, so a faked signature cannot move their balance.
+- Recovery then only accepts a new quantum-safe wallet.
+
+**Not finished:** the web app cannot create quantum-safe wallets for investors yet, so after Q-Day it
+explains this and sends the investor to their issuer. The full path (declare, freeze, recover to a
+quantum-safe wallet) only runs in the **Demo**.
 
 ## Good to know
 

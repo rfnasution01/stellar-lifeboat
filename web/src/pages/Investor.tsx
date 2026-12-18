@@ -82,6 +82,13 @@ export default function Investor({ invite, wallet, onConnect, onWalletProblem }:
     if (wallet && invite) void open(wallet, invite);
   }, [wallet, invite, open]);
 
+  /** Settings can change while the page is open, for instance when the issuer declares Q-Day. */
+  const refreshConfig = useCallback(async () => {
+    if (!wallet || !config) return;
+    const next = await loadConfig(wallet.source, config.contract);
+    setConfig((previous) => (previous && previous.qday === next.qday ? previous : next));
+  }, [wallet, config]);
+
   const testAsset = () =>
     run(' ', () =>
       track(
@@ -179,6 +186,7 @@ export default function Investor({ invite, wallet, onConnect, onWalletProblem }:
               config={config}
               busy={busy}
               run={run}
+              onRefreshConfig={refreshConfig}
             />
           ) : (
             <Recover
@@ -187,6 +195,7 @@ export default function Investor({ invite, wallet, onConnect, onWalletProblem }:
               config={config}
               busy={busy}
               run={run}
+              onRefreshConfig={refreshConfig}
               onConnect={onConnect}
               onContract={(id) => void open(wallet, id)}
             />
@@ -215,6 +224,7 @@ interface FlowProps {
   config: RecoveryConfig;
   busy: string | null;
   run: Run;
+  onRefreshConfig: () => Promise<void>;
 }
 
 /** Numbered dots, so the user sees how far there is to go. */
@@ -231,7 +241,7 @@ function Progress({ steps, current }: { steps: string[]; current: number }) {
   );
 }
 
-function Protect({ wallet, config, busy, run }: FlowProps) {
+function Protect({ wallet, config, busy, run, onRefreshConfig }: FlowProps) {
   const [status, setStatus] = useState<HolderStatus | null>(null);
   const [passphrase, setPassphrase] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -263,7 +273,7 @@ function Protect({ wallet, config, busy, run }: FlowProps) {
     run(' ', async () => {
       setFetching(true);
       try {
-        await refresh();
+        await Promise.all([refresh(), onRefreshConfig()]);
       } finally {
         setFetching(false);
       }
@@ -434,6 +444,7 @@ function Recover({
   config,
   busy,
   run,
+  onRefreshConfig,
   onConnect,
   onContract,
 }: FlowProps & { onConnect: () => void; onContract: (id: string) => void }) {
@@ -517,7 +528,7 @@ function Recover({
     run(' ', async () => {
       setFetching(true);
       try {
-        await refresh(file.holder);
+        await Promise.all([refresh(file.holder), onRefreshConfig()]);
       } finally {
         setFetching(false);
       }
