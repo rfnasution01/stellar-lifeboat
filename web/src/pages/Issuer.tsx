@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { StrKey } from '@stellar/stellar-sdk';
 import DropZone from '../components/DropZone';
 import Icon from '../components/Icon';
+import Requirements from '../components/Requirements';
+import LoadingBar from '../components/LoadingBar';
+import { useSlowTask } from '../lib/slowTask';
 import { MIN_PASSPHRASE } from '../lib/backup';
 import {
   approve,
@@ -58,11 +61,11 @@ export default function Issuer() {
       ) : (
         <>
           <div className="tabs" role="group" aria-label="Issuer">
-            <button aria-pressed={tab === 'create'} onClick={() => setTab('create')}>
+            <button aria-pressed={tab === 'create'} onClick={() => setTab('create')} disabled={!!busy}>
               <Icon name="bank" size={28} />
               New asset
             </button>
-            <button aria-pressed={tab === 'open'} onClick={() => setTab('open')}>
+            <button aria-pressed={tab === 'open'} onClick={() => setTab('open')} disabled={!!busy}>
               <Icon name="key" size={28} />
               My asset
             </button>
@@ -76,7 +79,7 @@ export default function Issuer() {
       )}
 
       <div aria-live="polite">
-        {busy && (
+        {busy?.trim() && (
           <p className="busy">
             <span className="spinner" /> {busy}…
           </p>
@@ -103,13 +106,18 @@ function Create({ busy, run, onDone }: EntryProps) {
   const [passphrase, setPassphrase] = useState('');
   const [repeat, setRepeat] = useState('');
   const [made, setMade] = useState<IssuerFile | null>(null);
+  const { phase, track } = useSlowTask();
 
   const create = () =>
-    run('Creating your asset (about 1 minute)', async () => {
-      const { file } = await createAsset(code.trim(), delay, passphrase, () => undefined);
-      downloadIssuerFile(file);
-      setMade(file);
-    });
+    run(' ', () =>
+      track(
+        async () => (await createAsset(code.trim(), delay, passphrase, () => undefined)).file,
+        (file) => {
+          downloadIssuerFile(file);
+          setMade(file);
+        }
+      )
+    );
 
   // The file is the only way back in, so make sure it was really saved.
   const confirm = (picked: File) =>
@@ -120,6 +128,14 @@ function Create({ busy, run, onDone }: EntryProps) {
       }
       onDone(await signIn(file, passphrase));
     });
+
+  if (phase !== 'idle') {
+    return (
+      <section className="panel center">
+        <LoadingBar title={`Creating ${code.trim()}`} finished={phase === 'finished'} />
+      </section>
+    );
+  }
 
   if (made) {
     return (
@@ -177,6 +193,13 @@ function Create({ busy, run, onDone }: EntryProps) {
         autoComplete="new-password"
         value={repeat}
         onChange={(e) => setRepeat(e.target.value)}
+      />
+      <Requirements
+        items={[
+          { ok: code.trim().length > 0, label: 'Asset code entered' },
+          { ok: passphrase.length >= MIN_PASSPHRASE, label: `Passphrase has at least ${MIN_PASSPHRASE} characters` },
+          { ok: passphrase.length > 0 && passphrase === repeat, label: 'Both passphrases match' },
+        ]}
       />
       <button className="primary" onClick={create} disabled={!!busy || !ready}>
         Create asset

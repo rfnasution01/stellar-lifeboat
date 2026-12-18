@@ -6,7 +6,7 @@ import {
   signTransaction,
 } from '@stellar/freighter-api';
 import { Keypair, Networks, StrKey, Transaction, TransactionBuilder } from '@stellar/stellar-sdk';
-import { server, type Source } from './chain';
+import { fund, type Source } from './chain';
 
 export interface Wallet {
   kind: 'freighter' | 'temporary';
@@ -14,10 +14,8 @@ export interface Wallet {
   source: Source;
 }
 
-/** Testnet only: funds a new account. Fails harmlessly if it already exists. */
-async function fund(address: string) {
-  await server.fundAddress(address).catch(() => undefined);
-}
+/** Testnet only. A wallet that cannot be funded can still connect; it just cannot pay fees. */
+const fundQuietly = (address: string) => fund(address).catch(() => undefined);
 
 /** Problems the user can fix themselves, so the page can walk them through it. */
 export class WalletSetupNeeded extends Error {
@@ -43,7 +41,7 @@ export async function connectFreighter(): Promise<Wallet> {
   }
   if (!(await isOnTestnet())) throw new WalletSetupNeeded('network');
   const { address } = access;
-  await fund(address);
+  await fundQuietly(address);
 
   return {
     kind: 'freighter',
@@ -71,6 +69,6 @@ export async function temporaryWallet(fresh = false): Promise<Wallet> {
   const saved = fresh ? null : sessionStorage.getItem(STORE);
   const keypair = saved ? Keypair.fromSecret(saved) : Keypair.random();
   sessionStorage.setItem(STORE, keypair.secret());
-  await fund(keypair.publicKey());
+  await fundQuietly(keypair.publicKey());
   return { kind: 'temporary', address: keypair.publicKey(), source: keypair };
 }

@@ -14,6 +14,7 @@ import {
   bytes,
   call,
   classic,
+  fund,
   i128,
   pqCall,
   read,
@@ -86,7 +87,7 @@ export async function launchAsset(
 ) {
   const issuer = Keypair.random();
   log('Creating the issuer account');
-  await server.fundAddress(issuer.publicKey());
+  await fund(issuer.publicKey());
 
   const asset = new Asset(code, issuer.publicKey());
   const assetId = asset.contractId(Networks.TESTNET);
@@ -127,7 +128,7 @@ export async function createSandbox(log: Log, investor?: Source): Promise<Sandbo
 
   log('Funding throwaway Testnet accounts');
   const fresh = [relayer, ...(investor ? [] : [holder])];
-  await Promise.all(fresh.map((kp) => server.fundAddress(kp.publicKey())));
+  await Promise.all(fresh.map((kp) => fund(kp.publicKey())));
 
   const options = { code: 'TBILL', delaySeconds: DELAY_SECONDS, issuerKey };
   const { issuer, asset, assetId, issuerAccount, recovery } = await launchAsset(

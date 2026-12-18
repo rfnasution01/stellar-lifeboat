@@ -31,6 +31,9 @@ pub enum Error {
     ContractDestinationRequired = 10,
     NothingToRecover = 11,
     InvalidDestination = 12,
+    NoReset = 13,
+    RecoveryPending = 14,
+    KeyMismatch = 15,
 }
 
 #[contracttype]
@@ -42,6 +45,7 @@ enum DataKey {
     QDay,
     Holder(Address),
     Request(Address),
+    Reset(Address),
 }
 
 #[contracttype]
@@ -59,6 +63,42 @@ pub struct Request {
     /// Set by the issuer's approval.
     pub ready_at: Option<u64>,
     pub objected: bool,
+}
+
+/// A pending replacement of a lost backup key.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Reset {
+    pub new_key: BytesN<1952>,
+    /// Set by the issuer's approval.
+    pub ready_at: Option<u64>,
+    pub objected: bool,
+}
+
+#[contractevent]
+pub struct ResetRequested {
+    #[topic]
+    pub holder: Address,
+}
+
+#[contractevent]
+pub struct ResetApproved {
+    #[topic]
+    pub holder: Address,
+    pub ready_at: u64,
+}
+
+#[contractevent]
+pub struct ResetStopped {
+    #[topic]
+    pub holder: Address,
+    pub by_issuer: bool,
+}
+
+#[contractevent]
+pub struct KeyReset {
+    #[topic]
+    pub holder: Address,
 }
 
 #[contractevent]
@@ -142,6 +182,25 @@ impl Recovery {
         message
     }
 
+    /// Exact bytes the new key signs to ask for a reset.
+    pub fn reset_message(env: Env, holder: Address, new_key: BytesN<1952>) -> Bytes {
+        let nonce = load_holder(&env, &holder).map_or(0, |h| h.nonce);
+        key_message(&env, b"LIFEBOAT:RESET:", &holder, new_key, nonce)
+    }
+
+    /// Exact bytes the current key signs to object to the pending reset.
+    pub fn keep_message(env: Env, holder: Address) -> Result<Bytes, Error> {
+        let record = load_holder(&env, &holder).ok_or(Error::NotRegistered)?;
+        let reset = load_reset(&env, &holder).ok_or(Error::NoReset)?;
+        Ok(key_message(
+            &env,
+            b"LIFEBOAT:KEEP:",
+            &holder,
+            reset.new_key,
+            record.nonce,
+        ))
+    }
+
     /// Binds a backup key to a holder. Needs the holder's account and proof of the new key.
     /// A registration cannot be replaced, so a stolen account key cannot swap it out.
     pub fn register(
@@ -188,6 +247,10 @@ impl Recovery {
 
         record.nonce += 1;
         save(&env, &DataKey::Holder(holder.clone()), &record);
+        // Using the current key proves it is not lost, so any pending reset is dropped.
+        env.storage()
+            .persistent()
+            .remove(&DataKey::Reset(holder.clone()));
         let request = Request {
             destination: destination.clone(),
             ready_at: None,
@@ -250,6 +313,114 @@ impl Recovery {
             by_issuer: true,
         }
         .publish(&env);
+        Ok(())
+    }
+
+    /// For a holder who lost the backup file but still has the account.
+    /// Needs the account and proof of the new key, then the issuer's approval.
+    pub fn request_reset(
+        env: Env,
+        holder: Address,
+        new_key: BytesN<1952>,
+        proof: BytesN<3309>,
+    ) -> Result<(), Error> {
+        holder.require_auth();
+        if qday(&env) {
+            return Err(Error::QDayActive);
+        }
+        let mut record = load_holder(&env, &holder).ok_or(Error::NotRegistered)?;
+        // Whoever holds only the account key must not interfere with a recovery.
+        if load_request(&env, &holder).is_some() {
+            return Err(Error::RecoveryPending);
+        }
+
+        let message = Self::reset_message(env.clone(), holder.clone(), new_key.clone());
+        verify_backup(&env, &new_key, &message, &proof);
+
+        record.nonce += 1;
+        save(&env, &DataKey::Holder(holder.clone()), &record);
+        let reset = Reset {
+            new_key,
+            ready_at: None,
+            objected: false,
+        };
+        save(&env, &DataKey::Reset(holder.clone()), &reset);
+        ResetRequested { holder }.publish(&env);
+        Ok(())
+    }
+
+    /// `new_key` must match, so it cannot be swapped just before approval.
+    pub fn approve_reset(env: Env, holder: Address, new_key: BytesN<1952>) -> Result<(), Error> {
+        issuer(&env).require_auth();
+        if qday(&env) {
+            return Err(Error::QDayActive);
+        }
+        let mut reset = load_reset(&env, &holder).ok_or(Error::NoReset)?;
+        if reset.new_key != new_key {
+            return Err(Error::KeyMismatch);
+        }
+
+        let ready_at = env.ledger().timestamp() + delay(&env);
+        reset.ready_at = Some(ready_at);
+        save(&env, &DataKey::Reset(holder.clone()), &reset);
+        ResetApproved { holder, ready_at }.publish(&env);
+        Ok(())
+    }
+
+    /// Lets the current backup key withdraw an approval, once per reset.
+    pub fn object_reset(env: Env, holder: Address, signature: BytesN<3309>) -> Result<(), Error> {
+        let record = load_holder(&env, &holder).ok_or(Error::NotRegistered)?;
+        let message = Self::keep_message(env.clone(), holder.clone())?;
+        verify_backup(&env, &record.backup_key, &message, &signature);
+
+        let mut reset = load_reset(&env, &holder).ok_or(Error::NoReset)?;
+        if reset.objected {
+            return Err(Error::AlreadyObjected);
+        }
+        reset.objected = true;
+        reset.ready_at = None;
+        save(&env, &DataKey::Reset(holder.clone()), &reset);
+        ResetStopped {
+            holder,
+            by_issuer: false,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn reject_reset(env: Env, holder: Address) -> Result<(), Error> {
+        issuer(&env).require_auth();
+        load_reset(&env, &holder).ok_or(Error::NoReset)?;
+        env.storage()
+            .persistent()
+            .remove(&DataKey::Reset(holder.clone()));
+        ResetStopped {
+            holder,
+            by_issuer: true,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Callable by anyone once the reset is approved and the waiting period is over.
+    pub fn execute_reset(env: Env, holder: Address) -> Result<(), Error> {
+        if qday(&env) {
+            return Err(Error::QDayActive);
+        }
+        let reset = load_reset(&env, &holder).ok_or(Error::NoReset)?;
+        let ready_at = reset.ready_at.ok_or(Error::NotApproved)?;
+        if env.ledger().timestamp() < ready_at {
+            return Err(Error::StillWaiting);
+        }
+        let mut record = load_holder(&env, &holder).ok_or(Error::NotRegistered)?;
+
+        record.backup_key = reset.new_key;
+        record.nonce += 1;
+        save(&env, &DataKey::Holder(holder.clone()), &record);
+        env.storage()
+            .persistent()
+            .remove(&DataKey::Reset(holder.clone()));
+        KeyReset { holder }.publish(&env);
         Ok(())
     }
 
@@ -339,6 +510,33 @@ impl Recovery {
     pub fn request(env: Env, holder: Address) -> Option<Request> {
         load_request(&env, &holder)
     }
+
+    pub fn pending_reset(env: Env, holder: Address) -> Option<Reset> {
+        load_reset(&env, &holder)
+    }
+}
+
+/// `tag || contract || holder || SHA-256(key) || nonce`
+fn key_message(
+    env: &Env,
+    tag: &[u8],
+    holder: &Address,
+    key: BytesN<1952>,
+    nonce: u64,
+) -> Bytes {
+    let key_hash = env.crypto().sha256(&Bytes::from(key)).to_bytes();
+    let mut message = Bytes::from_slice(env, tag);
+    message.append(&env.current_contract_address().to_xdr(env));
+    message.append(&holder.clone().to_xdr(env));
+    message.append(&Bytes::from(key_hash));
+    message.extend_from_array(&nonce.to_be_bytes());
+    message
+}
+
+fn load_reset(env: &Env, holder: &Address) -> Option<Reset> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::Reset(holder.clone()))
 }
 
 fn asset(env: &Env) -> Address {

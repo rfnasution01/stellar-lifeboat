@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import DropZone from '../components/DropZone';
 import Icon from '../components/Icon';
+import Requirements from '../components/Requirements';
+import LoadingBar from '../components/LoadingBar';
+import { useSlowTask } from '../lib/slowTask';
 import {
   createBackup,
   downloadBackup,
@@ -46,6 +49,8 @@ export default function Investor({ invite, wallet, onConnect, onWalletProblem }:
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const { phase, track } = useSlowTask();
+
   const run: Run = useCallback(
     async (label, action) => {
       setBusy(label);
@@ -78,11 +83,18 @@ export default function Investor({ invite, wallet, onConnect, onWalletProblem }:
   }, [wallet, invite, open]);
 
   const testAsset = () =>
-    run('Creating a test asset (about 1 minute)', async () => {
-      const id = await createTestAsset(wallet!, (label) => setBusy(label));
-      setContract(id);
-      setConfig(await loadConfig(wallet!.source, id));
-    });
+    run(' ', () =>
+      track(
+        async () => {
+          const id = await createTestAsset(wallet!, () => undefined);
+          return { id, config: await loadConfig(wallet!.source, id) };
+        },
+        (made) => {
+          setContract(made.id);
+          setConfig(made.config);
+        }
+      )
+    );
 
   if (!wallet) {
     return (
@@ -102,7 +114,11 @@ export default function Investor({ invite, wallet, onConnect, onWalletProblem }:
 
   return (
     <main className="wrap narrow">
-      {!config ? (
+      {!config && phase !== 'idle' ? (
+        <section className="panel center">
+          <LoadingBar title="Creating a test asset" finished={phase === 'finished'} />
+        </section>
+      ) : !config ? (
         <section className="panel center">
           <span className="choice-icon">
             <Icon name="bank" size={34} />
@@ -179,7 +195,7 @@ export default function Investor({ invite, wallet, onConnect, onWalletProblem }:
       )}
 
       <div aria-live="polite">
-        {busy && (
+        {busy?.trim() && (
           <p className="busy">
             <span className="spinner" /> {busy}…
           </p>
@@ -221,16 +237,37 @@ function Protect({ wallet, config, busy, run }: FlowProps) {
   const [repeat, setRepeat] = useState('');
   const [created, setCreated] = useState<{ file: BackupFile; key: PqKey } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [fetching, setFetching] = useState(false);
 
   const refresh = useCallback(
     async () => setStatus(await holderStatus(wallet.source, config, wallet.address)),
     [wallet, config]
   );
   useEffect(() => {
-    void run('Checking', refresh);
+    void run(' ', refresh);
   }, [refresh, run]);
 
-  if (!status) return null;
+  // First load: nothing to show yet.
+  if (!status) {
+    return (
+      <section className="panel center" aria-busy="true" aria-label="Loading">
+        <span className="skeleton amount" />
+        <span className="skeleton label" />
+        <span className="skeleton row" />
+      </section>
+    );
+  }
+
+  /** Reload after the user asks: the figures turn into skeletons until the new ones arrive. */
+  const reload = () =>
+    run(' ', async () => {
+      setFetching(true);
+      try {
+        await refresh();
+      } finally {
+        setFetching(false);
+      }
+    });
 
   const create = () =>
     run('Creating your backup', async () => {
@@ -271,11 +308,26 @@ function Protect({ wallet, config, busy, run }: FlowProps) {
   const step = confirmed ? 2 : created ? 1 : 0;
 
   return (
-    <section className="panel center">
-      <span className="big">{amount(status.balance, config.assetCode)}</span>
-      <span className={`badge ${status.registered ? 'ok' : 'warn'}`}>
-        {status.registered ? 'Protected' : 'Not protected'}
-      </span>
+    <section className="panel center" aria-busy={fetching}>
+      {fetching ? (
+        <>
+          <span className="skeleton amount" />
+          <span className="skeleton label" />
+        </>
+      ) : (
+        <>
+          <span className="big">{amount(status.balance, config.assetCode)}</span>
+          <span className={`badge ${status.registered ? 'ok' : 'warn'}`}>
+            {status.registered ? 'Protected' : 'Not protected'}
+          </span>
+        </>
+      )}
+      <button className="refresh" onClick={reload} disabled={!!busy}>
+        <span className={fetching ? 'spinning' : ''}>
+          <Icon name="refresh" size={16} />
+        </span>
+        {fetching ? 'Refreshing…' : 'Refresh'}
+      </button>
 
       {status.request && (
         <div className="alert bad">
@@ -333,6 +385,12 @@ function Protect({ wallet, config, busy, run }: FlowProps) {
                   value={repeat}
                   onChange={(e) => setRepeat(e.target.value)}
                 />
+                <Requirements
+                  items={[
+                    { ok: passphrase.length >= MIN_PASSPHRASE, label: `At least ${MIN_PASSPHRASE} characters` },
+                    { ok: passphrase.length > 0 && passphrase === repeat, label: 'Both passphrases match' },
+                  ]}
+                />
                 <button className="primary" onClick={create} disabled={!!busy || !ready}>
                   Download backup
                 </button>
@@ -384,6 +442,7 @@ function Recover({
   const [mine, setMine] = useState<bigint | null>(null);
   const [recovered, setRecovered] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [fetching, setFetching] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -451,6 +510,17 @@ function Recover({
     );
   }
 
+  /** Reload after the user asks: the figures turn into skeletons until the new ones arrive. */
+  const reload = () =>
+    run(' ', async () => {
+      setFetching(true);
+      try {
+        await refresh(file.holder);
+      } finally {
+        setFetching(false);
+      }
+    });
+
   const pending = status.request;
   const mineRequested = pending?.destination === wallet.address;
   // A few extra seconds because ledger time trails the browser clock.
@@ -458,15 +528,30 @@ function Recover({
   const step = recovered ? 3 : mineRequested ? (pending!.readyAt === null ? 1 : 2) : 0;
 
   return (
-    <section className="panel center">
-      <span className="big">
-        {recovered
-          ? amount(mine ?? 0n, config.assetCode)
-          : amount(status.balance, config.assetCode)}
-      </span>
-      <span className="pill">
-        {short(file.holder)} → {short(wallet.address)}
-      </span>
+    <section className="panel center" aria-busy={fetching}>
+      {fetching ? (
+        <>
+          <span className="skeleton amount" />
+          <span className="skeleton label" />
+        </>
+      ) : (
+        <>
+          <span className="big">
+            {recovered
+              ? amount(mine ?? 0n, config.assetCode)
+              : amount(status.balance, config.assetCode)}
+          </span>
+          <span className="pill">
+            {short(file.holder)} → {short(wallet.address)}
+          </span>
+        </>
+      )}
+      <button className="refresh" onClick={reload} disabled={!!busy}>
+        <span className={fetching ? 'spinning' : ''}>
+          <Icon name="refresh" size={16} />
+        </span>
+        {fetching ? 'Refreshing…' : 'Refresh'}
+      </button>
 
       {!recovered && file.holder === wallet.address ? (
         <>
@@ -510,7 +595,7 @@ function Recover({
               </p>
               <div className="buttons">
                 <button
-                  onClick={() => run('Checking', () => refresh(file.holder))}
+                  onClick={reload}
                   disabled={!!busy}
                 >
                   Check again

@@ -269,3 +269,156 @@ fn qday_refuses_ed25519_destinations_and_new_registrations() {
         Err(Ok(Error::QDayActive))
     );
 }
+
+impl Setup {
+    /// Asks to replace the backup key with the one derived from `seed`.
+    fn request_reset(&self, seed: u8) -> (ExpandedSigningKey<MlDsa65>, BytesN<1952>) {
+        let new = pq_key(seed);
+        let key = public_key(&self.env, &new);
+        let message = self.client.reset_message(&self.holder, &key);
+        let proof = sign(&self.env, &new, &message);
+        self.client.request_reset(&self.holder, &key, &proof);
+        (new, key)
+    }
+
+    fn object_reset(&self) {
+        let message = self.client.keep_message(&self.holder);
+        let signature = sign(&self.env, &self.backup, &message);
+        self.client.object_reset(&self.holder, &signature);
+    }
+}
+
+#[test]
+fn reset_replaces_a_lost_key_after_approval_and_delay() {
+    let mut s = setup();
+    s.register();
+    let (new, key) = s.request_reset(5);
+    assert_eq!(
+        s.client.try_execute_reset(&s.holder),
+        Err(Ok(Error::NotApproved))
+    );
+
+    s.client.approve_reset(&s.holder, &key);
+    assert_eq!(
+        s.client.try_execute_reset(&s.holder),
+        Err(Ok(Error::StillWaiting))
+    );
+    s.wait();
+    s.client.execute_reset(&s.holder);
+    assert_eq!(s.client.holder(&s.holder).unwrap().backup_key, key);
+
+    // The old key no longer recovers anything, the new one does.
+    let destination = Address::generate(&s.env);
+    let old_signature = s.request_signature(&destination);
+    assert!(s
+        .client
+        .try_request_recovery(&s.holder, &destination, &old_signature)
+        .is_err());
+    s.backup = new;
+    s.request(&destination);
+    s.client.approve(&s.holder, &destination);
+    s.wait();
+    assert_eq!(s.client.execute(&s.holder), BALANCE);
+}
+
+#[test]
+fn reset_needs_a_registration_and_the_named_key() {
+    let s = setup();
+    let new = pq_key(5);
+    let key = public_key(&s.env, &new);
+    let proof = sign(&s.env, &new, &s.client.reset_message(&s.holder, &key));
+    assert_eq!(
+        s.client.try_request_reset(&s.holder, &key, &proof),
+        Err(Ok(Error::NotRegistered))
+    );
+
+    s.register();
+    s.request_reset(5);
+    let other = public_key(&s.env, &pq_key(6));
+    assert_eq!(
+        s.client.try_approve_reset(&s.holder, &other),
+        Err(Ok(Error::KeyMismatch))
+    );
+}
+
+#[test]
+fn current_key_can_object_to_a_reset_only_once() {
+    let s = setup();
+    s.register();
+    let (_, key) = s.request_reset(5);
+    s.client.approve_reset(&s.holder, &key);
+
+    // A key other than the current one cannot object.
+    let forged = sign(&s.env, &pq_key(5), &s.client.keep_message(&s.holder));
+    assert!(s.client.try_object_reset(&s.holder, &forged).is_err());
+
+    s.object_reset();
+    s.wait();
+    assert_eq!(
+        s.client.try_execute_reset(&s.holder),
+        Err(Ok(Error::NotApproved))
+    );
+
+    // The issuer has the last word.
+    s.client.approve_reset(&s.holder, &key);
+    let signature = sign(&s.env, &s.backup, &s.client.keep_message(&s.holder));
+    assert_eq!(
+        s.client.try_object_reset(&s.holder, &signature),
+        Err(Ok(Error::AlreadyObjected))
+    );
+}
+
+#[test]
+fn recovery_takes_priority_over_reset() {
+    let s = setup();
+    s.register();
+    let (_, key) = s.request_reset(5);
+    s.client.approve_reset(&s.holder, &key);
+
+    s.request(&Address::generate(&s.env));
+    assert_eq!(s.client.pending_reset(&s.holder), None);
+
+    let new = pq_key(6);
+    let key = public_key(&s.env, &new);
+    let proof = sign(&s.env, &new, &s.client.reset_message(&s.holder, &key));
+    assert_eq!(
+        s.client.try_request_reset(&s.holder, &key, &proof),
+        Err(Ok(Error::RecoveryPending))
+    );
+}
+
+#[test]
+fn issuer_can_reject_a_reset_and_the_request_cannot_be_replayed() {
+    let s = setup();
+    s.register();
+    let new = pq_key(5);
+    let key = public_key(&s.env, &new);
+    let proof = sign(&s.env, &new, &s.client.reset_message(&s.holder, &key));
+    s.client.request_reset(&s.holder, &key, &proof);
+    s.client.reject_reset(&s.holder);
+
+    assert_eq!(s.client.pending_reset(&s.holder), None);
+    assert!(s
+        .client
+        .try_request_reset(&s.holder, &key, &proof)
+        .is_err());
+}
+
+#[test]
+fn qday_closes_resets_including_approved_ones() {
+    let s = setup();
+    s.register();
+    let (_, key) = s.request_reset(5);
+    s.client.approve_reset(&s.holder, &key);
+    s.client.declare_qday();
+    s.wait();
+
+    assert_eq!(
+        s.client.try_execute_reset(&s.holder),
+        Err(Ok(Error::QDayActive))
+    );
+    assert_eq!(
+        s.client.try_approve_reset(&s.holder, &key),
+        Err(Ok(Error::QDayActive))
+    );
+}

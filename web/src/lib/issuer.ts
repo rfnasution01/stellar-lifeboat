@@ -1,7 +1,7 @@
 // The issuer's side: create a recoverable asset, then review what investors ask for.
 import { Keypair, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { downloadJson, openSeed, sealSeed, type Sealed } from './backup';
-import { addr, i128, pqCall, server } from './chain';
+import { addr, fund, i128, pqCall, server } from './chain';
 import { pqKeyFromSeed, type PqKey } from './pq';
 import { loadConfig, holderStatus, type HolderStatus, type RecoveryConfig } from './recovery';
 import { launchAsset, type Log } from './sandbox';
@@ -28,7 +28,7 @@ export interface Request {
 
 async function newRelayer() {
   const relayer = Keypair.random();
-  await server.fundAddress(relayer.publicKey());
+  await fund(relayer.publicKey());
   return relayer;
 }
 

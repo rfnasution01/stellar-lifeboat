@@ -32,6 +32,27 @@ async function signed(source: Source, tx: Transaction) {
 
 export const server = new rpc.Server('https://soroban-testnet.stellar.org');
 
+/**
+ * Testnet only. Friendbot sometimes answers "already funded" for an account it just created,
+ * so a failure counts as success when the account exists, and is tried once more otherwise.
+ */
+export async function fund(address: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await server.fundAddress(address);
+      return;
+    } catch (err) {
+      const exists = await server.getAccount(address).then(
+        () => true,
+        () => false
+      );
+      if (exists) return;
+      if (attempt >= 1) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  }
+}
+
 export const bytes = (value: Uint8Array) => nativeToScVal(value, { type: 'bytes' });
 export const addr = (value: string) => new Address(value).toScVal();
 export const i128 = (value: bigint) => nativeToScVal(value, { type: 'i128' });

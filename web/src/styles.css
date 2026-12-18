@@ -872,3 +872,133 @@ select {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Progress bar for slow setup */
+.loading {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px 12px;
+  width: 100%;
+  align-items: baseline;
+  text-align: left;
+}
+
+.loading-title {
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.loading-percent {
+  font-family: var(--display);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.loading-track {
+  grid-column: 1 / -1;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--raised);
+}
+
+.loading-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-fill {
+    transition: none;
+  }
+}
+
+.refresh {
+  padding: 6px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Placeholders while data loads or is fetched again */
+.skeleton {
+  display: block;
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--raised) 25%, #243b5e 50%, var(--raised) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+
+.skeleton.amount {
+  width: 190px;
+  height: 44px;
+}
+
+.skeleton.label {
+  width: 110px;
+  height: 24px;
+  border-radius: 999px;
+}
+
+.skeleton.row {
+  width: 100%;
+  height: 46px;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.refresh .spinning svg {
+  animation: spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .refresh .spinning svg {
+    animation: none;
+  }
+}
+
+/* Requirements checklist */
+.requirements {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.requirements li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.requirements .unmet {
+  color: var(--bad);
+}
+
+.requirements .met {
+  color: var(--ok);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

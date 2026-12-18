@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import LoadingBar from '../components/LoadingBar';
+import { useSlowTask } from '../lib/slowTask';
 import { addr, call, expectRejection, i128, pqCall, read, soroban } from '../lib/chain';
 import { pqKey } from '../lib/pq';
 import {
@@ -42,6 +44,7 @@ export default function Demo() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
+  const { phase, track } = useSlowTask();
 
   const log = (label: string, hash?: string) =>
     setEntries((list) => [...list, { label, hash }]);
@@ -70,13 +73,17 @@ export default function Demo() {
   }
 
   const start = () =>
-    run('Building your sandbox on Testnet (about a minute)', async () => {
-      setEntries([]);
-      setWallet(null);
-      box.current = await createSandbox(log);
-      await refresh(null);
-      setStep('register');
-    });
+    run(' ', () =>
+      track(
+        async () => {
+          setEntries([]);
+          setWallet(null);
+          box.current = await createSandbox(log);
+          await refresh(null);
+        },
+        () => setStep('register')
+      )
+    );
 
   const register = () =>
     run('Registering the backup key', async () => {
@@ -240,7 +247,10 @@ export default function Demo() {
       </section>
 
       <section className="panel" aria-live="polite">
-        {step === 'start' && (
+        {step === 'start' && phase !== 'idle' && (
+          <LoadingBar title="Setting up your demo" finished={phase === 'finished'} />
+        )}
+        {step === 'start' && phase === 'idle' && (
           <Action
             title="Start"
             text="Test money only. Takes about 1 minute."
@@ -314,7 +324,7 @@ export default function Demo() {
           </Action>
         )}
 
-        {busy && (
+        {busy?.trim() && (
           <p className="busy">
             <span className="spinner" /> {busy}…
           </p>
