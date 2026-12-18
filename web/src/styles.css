@@ -1002,3 +1002,61 @@ select {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* Issuer dashboard tabs */
+.tabs.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tab-icon {
+  position: relative;
+  display: inline-grid;
+}
+
+.tab-icon .count {
+  position: absolute;
+  top: -8px;
+  right: -16px;
+  min-width: 20px;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 26px 0;
+  color: var(--muted);
+}
+
+.lookup {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.lookup summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.lookup form {
+  margin-top: 10px;
+}
+
+.badge.bad {
+  color: var(--bad);
+}
+
+.freeze > * + * {
+  margin-top: 10px;
+}
+
+.freeze h3 {
+  font-size: 16px;
+}

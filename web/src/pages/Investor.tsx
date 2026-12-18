@@ -317,8 +317,10 @@ function Protect({ wallet, config, busy, run }: FlowProps) {
       ) : (
         <>
           <span className="big">{amount(status.balance, config.assetCode)}</span>
-          <span className={`badge ${status.registered ? 'ok' : 'warn'}`}>
-            {status.registered ? 'Protected' : 'Not protected'}
+          <span
+            className={`badge ${status.frozen ? 'bad' : status.registered ? 'ok' : 'warn'}`}
+          >
+            {status.frozen ? 'Frozen' : status.registered ? 'Protected' : 'Not protected'}
           </span>
         </>
       )}
@@ -553,7 +555,12 @@ function Recover({
         {fetching ? 'Refreshing…' : 'Refresh'}
       </button>
 
-      {!recovered && file.holder === wallet.address ? (
+      {!recovered && config.qday ? (
+        <p className="alert warn">
+          Q-Day is on. From now on, assets can only move to a quantum-safe wallet, and this page
+          cannot create one yet. Please contact your issuer.
+        </p>
+      ) : !recovered && file.holder === wallet.address ? (
         <>
           <p>Connect your new wallet.</p>
           <button className="primary" onClick={onConnect}>

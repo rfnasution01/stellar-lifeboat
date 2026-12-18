@@ -1,9 +1,15 @@
 // The issuer's side: create a recoverable asset, then review what investors ask for.
 import { Keypair, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { downloadJson, openSeed, sealSeed, type Sealed } from './backup';
-import { addr, fund, i128, pqCall, server } from './chain';
+import { addr, call, fund, i128, pqCall, server, soroban } from './chain';
 import { pqKeyFromSeed, type PqKey } from './pq';
-import { loadConfig, holderStatus, type HolderStatus, type RecoveryConfig } from './recovery';
+import {
+  explain,
+  holderStatus,
+  loadConfig,
+  type HolderStatus,
+  type RecoveryConfig,
+} from './recovery';
 import { launchAsset, type Log } from './sandbox';
 
 /** The file that carries the issuer's authority. The seed inside is passphrase-encrypted. */
@@ -135,10 +141,22 @@ const act = (session: IssuerSession, fn: string, args: xdr.ScVal[]) =>
   pqCall(session.relayer, session.config.issuer, session.key, session.config.contract, fn, args);
 
 export const approve = (session: IssuerSession, holder: string, destination: string) =>
-  act(session, 'approve', [addr(holder), addr(destination)]);
+  act(session, 'approve', [addr(holder), addr(destination)]).catch((err) => {
+    throw explain(err);
+  });
 
 export const reject = (session: IssuerSession, holder: string) =>
-  act(session, 'reject', [addr(holder)]);
+  act(session, 'reject', [addr(holder)]).catch((err) => {
+    throw explain(err);
+  });
+
+/** Anyone may call this once Q-Day is on, so it needs no issuer signature. */
+export const freezeHolder = (session: IssuerSession, holder: string) =>
+  soroban(session.relayer, call(session.config.contract, 'freeze', [addr(holder)])).catch(
+    (err) => {
+      throw explain(err);
+    }
+  );
 
 export const send = (session: IssuerSession, to: string, units: bigint) =>
   act(session, 'mint', [addr(to), i128(units * 10_000_000n)]);

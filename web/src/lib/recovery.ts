@@ -24,7 +24,31 @@ export interface HolderStatus {
   /** `null` while the account has no trustline for the asset. */
   balance: bigint | null;
   registered: boolean;
+  /** True when the issuer's asset contract has blocked this account (after Q-Day). */
+  frozen: boolean;
   request: PendingRequest | null;
+}
+
+/** Messages for the recovery contract's own errors. Only for calls that touch no other contract. */
+const CONTRACT_ERRORS: Record<number, string> = {
+  1: 'No backup is registered for that wallet.',
+  2: 'That wallet already has a backup key.',
+  3: 'There is no request to act on.',
+  4: 'The issuer has not approved this yet.',
+  5: 'The waiting period is not over yet.',
+  6: 'That request names a different destination.',
+  7: 'You already objected to this request.',
+  8: 'Q-Day is on, so this is now closed.',
+  9: 'Q-Day is not on for this asset.',
+  10: 'After Q-Day, assets can only go to a quantum-safe contract wallet. Ask your issuer.',
+  11: 'There is nothing to recover.',
+  12: 'The new wallet must be different from the old one.',
+};
+
+export function explain(err: unknown): Error {
+  const message = err instanceof Error ? err.message : String(err);
+  const code = message.match(/Error\(Contract, #(\d+)\)/)?.[1];
+  return new Error((code && CONTRACT_ERRORS[Number(code)]) || message);
 }
 
 /** Reads the contract's settings straight from its ledger entry. */
@@ -78,14 +102,17 @@ export async function holderStatus(
   config: RecoveryConfig,
   holder: string
 ): Promise<HolderStatus> {
-  const [balance, record, request] = await Promise.all([
+  const [balance, record, request, authorized] = await Promise.all([
     balanceOrNull(source, config, holder),
     read(source, config.contract, 'holder', [addr(holder)]),
     read(source, config.contract, 'request', [addr(holder)]),
+    // No trustline means nothing to block, so a failed lookup counts as not frozen.
+    read(source, config.asset, 'authorized', [addr(holder)]).catch(() => true),
   ]);
   return {
     balance,
     registered: Boolean(record),
+    frozen: authorized === false,
     request: request
       ? {
           destination: request.destination,
@@ -110,7 +137,9 @@ export async function register(
   const args = [addr(holder), bytes(key.publicKey)];
   const message = await read(source, config.contract, 'register_message', args);
   const proof = bytes(pqSign(key, message, 'LIFEBOAT-V1'));
-  return soroban(source, call(config.contract, 'register', [...args, proof]));
+  return soroban(source, call(config.contract, 'register', [...args, proof])).catch((err) => {
+    throw explain(err);
+  });
 }
 
 /** `feePayer` needs no authority: the backup key signature is what counts. */
@@ -129,13 +158,15 @@ export async function requestRecovery(
       if (String(err).includes('Crypto')) {
         throw new Error('This backup file is not the one registered for that account.');
       }
-      throw err;
+      throw explain(err);
     }
   );
 }
 
 export const objectToRequest = (source: Source, config: RecoveryConfig, holder: string) =>
-  soroban(source, call(config.contract, 'object', [addr(holder)]));
+  soroban(source, call(config.contract, 'object', [addr(holder)])).catch((err) => {
+    throw explain(err);
+  });
 
 export const executeRecovery = (source: Source, config: RecoveryConfig, holder: string) =>
   soroban(source, call(config.contract, 'execute', [addr(holder)]));

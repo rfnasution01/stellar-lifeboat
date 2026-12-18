@@ -11,6 +11,7 @@ import {
   createAsset,
   declareQDay,
   downloadIssuerFile,
+  freezeHolder,
   loadRequests,
   parseIssuerFile,
   recentHolders,
@@ -38,6 +39,8 @@ const DELAYS = [
 
 export default function Issuer() {
   const [session, setSession] = useState<IssuerSession | null>(null);
+  /** A new asset has no requests yet, so it opens on the invite link instead. */
+  const [fresh, setFresh] = useState(false);
   const [tab, setTab] = useState<'create' | 'open'>('create');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +60,13 @@ export default function Issuer() {
   return (
     <main className="wrap narrow">
       {session ? (
-        <Dashboard session={session} busy={busy} run={run} onSignOut={() => setSession(null)} />
+        <Dashboard
+          session={session}
+          busy={busy}
+          run={run}
+          onSignOut={() => setSession(null)}
+          startOn={fresh ? 'invite' : 'requests'}
+        />
       ) : (
         <>
           <div className="tabs" role="group" aria-label="Issuer">
@@ -71,9 +80,23 @@ export default function Issuer() {
             </button>
           </div>
           {tab === 'create' ? (
-            <Create busy={busy} run={run} onDone={setSession} />
+            <Create
+              busy={busy}
+              run={run}
+              onDone={(made) => {
+                setFresh(true);
+                setSession(made);
+              }}
+            />
           ) : (
-            <Open busy={busy} run={run} onDone={setSession} />
+            <Open
+              busy={busy}
+              run={run}
+              onDone={(opened) => {
+                setFresh(false);
+                setSession(opened);
+              }}
+            />
           )}
         </>
       )}
@@ -248,18 +271,23 @@ function Open({ busy, run, onDone }: EntryProps) {
   );
 }
 
+type DashTab = 'requests' | 'invite' | 'send';
+
 function Dashboard({
   session,
   busy,
   run,
   onSignOut,
+  startOn,
 }: {
   session: IssuerSession;
   busy: string | null;
   run: Run;
   onSignOut: () => void;
+  startOn: DashTab;
 }) {
   const [config, setConfig] = useState(session.config);
+  const [tab, setTab] = useState<DashTab>(startOn);
   const [requests, setRequests] = useState<Request[] | null>(null);
   const [added, setAdded] = useState<string[]>([]);
   const [lookup, setLookup] = useState('');
@@ -294,7 +322,9 @@ function Dashboard({
     });
 
   const waiting = requests?.filter((r) => r.status.request) ?? [];
-  const protectedCount = requests?.filter((r) => r.status.registered).length ?? 0;
+  const protectedList = requests?.filter((r) => r.status.registered) ?? [];
+  const protectedCount = protectedList.length;
+  const toFreeze = protectedList.filter((r) => !r.status.frozen);
 
   return (
     <>
@@ -307,130 +337,215 @@ function Dashboard({
         </button>
       </div>
 
-      <section className="panel center">
-        <p>Invite your investors</p>
-        <button className="primary" onClick={copy} disabled={!!busy}>
-          {copied ? 'Link copied ✓' : 'Copy invite link'}
+      <div className="tabs three" role="group" aria-label="Dashboard">
+        <button aria-pressed={tab === 'requests'} onClick={() => setTab('requests')}>
+          <span className="tab-icon">
+            <Icon name="inbox" size={28} />
+            {waiting.length > 0 && <span className="count">{waiting.length}</span>}
+          </span>
+          Requests
         </button>
-        <code className="address">{inviteLink(config.contract)}</code>
-      </section>
+        <button aria-pressed={tab === 'invite'} onClick={() => setTab('invite')}>
+          <span className="tab-icon">
+            <Icon name="link" size={28} />
+          </span>
+          Invite
+        </button>
+        <button aria-pressed={tab === 'send'} onClick={() => setTab('send')}>
+          <span className="tab-icon">
+            <Icon name="send" size={28} />
+          </span>
+          Send
+        </button>
+      </div>
 
-      <section className="panel">
-        <div className="row">
-          <h2>Requests {waiting.length > 0 && <span className="count">{waiting.length}</span>}</h2>
-          <button onClick={() => run('Refreshing', () => load(added))} disabled={!!busy}>
-            Refresh
-          </button>
-        </div>
-        <small>Protected investors: {protectedCount}</small>
+      {tab === 'requests' && (
+        <section className="panel">
+          <div className="row">
+            <h2>Requests</h2>
+            <button onClick={() => run('Refreshing', () => load(added))} disabled={!!busy}>
+              Refresh
+            </button>
+          </div>
 
-        {requests && waiting.length === 0 && <p>No requests right now.</p>}
+          {requests && waiting.length === 0 && (
+            <div className="empty">
+              <Icon name="inbox" size={34} />
+              <p>No requests right now.</p>
+              <small>Protected investors: {protectedCount}</small>
+            </div>
+          )}
 
-        <ul className="requests">
-          {waiting.map(({ holder, status }) => {
-            const request = status.request!;
-            return (
-              <li key={holder}>
-                <span>
-                  <b>
-                    <code>{short(holder)}</code> → <code>{short(request.destination)}</code>
-                  </b>
-                  <small>
-                    {units7(status.balance)} {config.assetCode}
-                    {request.objected && ' · old wallet objected'}
-                  </small>
-                </span>
-                {request.readyAt === null ? (
-                  <span className="buttons">
-                    <button
-                      onClick={() => decide('Rejecting', () => reject(session, holder))}
-                      disabled={!!busy}
-                    >
-                      Reject
-                    </button>
-                    <button
-                      className="primary"
-                      onClick={() =>
-                        decide('Approving', () => approve(session, holder, request.destination))
-                      }
-                      disabled={!!busy}
-                    >
-                      Approve
-                    </button>
+          <ul className="requests">
+            {waiting.map(({ holder, status }) => {
+              const request = status.request!;
+              return (
+                <li key={holder}>
+                  <span>
+                    <b>
+                      <code>{short(holder)}</code> → <code>{short(request.destination)}</code>
+                    </b>
+                    <small>
+                      {units7(status.balance)} {config.assetCode}
+                      {request.objected && ' · old wallet objected'}
+                    </small>
                   </span>
-                ) : (
-                  <span className="badge ok">Approved</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  {request.readyAt === null ? (
+                    <span className="buttons">
+                      <button
+                        onClick={() => decide('Rejecting', () => reject(session, holder))}
+                        disabled={!!busy}
+                      >
+                        Reject
+                      </button>
+                      <button
+                        className="primary"
+                        onClick={() =>
+                          decide('Approving', () => approve(session, holder, request.destination))
+                        }
+                        disabled={!!busy}
+                      >
+                        Approve
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="badge ok">Approved</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
 
-        <form
-          className="inline"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const holder = lookup.trim();
-            void run('Looking up', async () => {
-              if (!StrKey.isValidEd25519PublicKey(holder)) {
-                throw new Error('That is not a wallet address (G…).');
-              }
-              const next = [...added, holder];
-              await load(next);
-              setAdded(next);
-              setLookup('');
-            });
-          }}
-        >
-          <input
-            aria-label="Investor address to look up"
-            placeholder="Missing one? Paste the wallet (G…)"
-            value={lookup}
-            onChange={(e) => setLookup(e.target.value)}
-          />
-          <button disabled={!!busy || !lookup.trim()}>Find</button>
-        </form>
-      </section>
+          <details className="lookup">
+            <summary>Can’t see an investor? Look them up</summary>
+            <form
+              className="inline"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const holder = lookup.trim();
+                void run('Looking up', async () => {
+                  if (!StrKey.isValidEd25519PublicKey(holder)) {
+                    throw new Error('That is not a wallet address (G…).');
+                  }
+                  const next = [...added, holder];
+                  await load(next);
+                  setAdded(next);
+                  setLookup('');
+                });
+              }}
+            >
+              <input
+                aria-label="Investor address to look up"
+                placeholder="Investor wallet (G…)"
+                value={lookup}
+                onChange={(e) => setLookup(e.target.value)}
+              />
+              <button disabled={!!busy || !lookup.trim()}>Find</button>
+            </form>
+          </details>
+        </section>
+      )}
 
-      <section className="panel">
-        <h2>Send {config.assetCode}</h2>
-        <form
-          className="send"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setSent(false);
-            void run('Sending', async () => {
-              await send(session, to.trim(), BigInt(units));
-              setSent(true);
-              await load(added);
-            });
-          }}
-        >
-          <input
-            aria-label="Recipient wallet"
-            placeholder="Investor wallet (G…)"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-          />
-          <input
-            aria-label="Amount"
-            placeholder="Amount"
-            inputMode="numeric"
-            value={units}
-            onChange={(e) => setUnits(e.target.value.replace(/\D/g, ''))}
-          />
-          <button className="primary" disabled={!!busy || !to.trim() || !Number(units)}>
-            Send
+      {tab === 'invite' && (
+        <section className="panel center">
+          <span className="choice-icon">
+            <Icon name="link" size={30} />
+          </span>
+          <h2>Invite your investors</h2>
+          <button className="primary" onClick={copy} disabled={!!busy}>
+            {copied ? 'Link copied ✓' : 'Copy invite link'}
           </button>
-        </form>
-        {sent && <p className="good">Sent.</p>}
-        <small>The investor first opens your invite link and allows {config.assetCode}.</small>
-      </section>
+          <code className="address">{inviteLink(config.contract)}</code>
+        </section>
+      )}
+
+      {tab === 'send' && (
+        <section className="panel">
+          <h2>Send {config.assetCode}</h2>
+          <form
+            className="send"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setSent(false);
+              void run('Sending', async () => {
+                await send(session, to.trim(), BigInt(units));
+                setSent(true);
+                await load(added);
+              });
+            }}
+          >
+            <input
+              aria-label="Recipient wallet"
+              placeholder="Investor wallet (G…)"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+            <input
+              aria-label="Amount"
+              placeholder="Amount"
+              inputMode="numeric"
+              value={units}
+              onChange={(e) => setUnits(e.target.value.replace(/\D/g, ''))}
+            />
+            <button className="primary" disabled={!!busy || !to.trim() || !Number(units)}>
+              Send
+            </button>
+          </form>
+          {sent && <p className="good">Sent.</p>}
+          <small>The investor first opens your invite link and allows {config.assetCode}.</small>
+        </section>
+      )}
 
       <details className="log">
         <summary>Emergency</summary>
         {config.qday ? (
-          <p className="alert bad">Q-Day is on for this asset.</p>
+          <div className="freeze">
+            <p className="alert bad">Q-Day is on for this asset.</p>
+            <h3>Freeze protected investors</h3>
+            <small>A frozen balance cannot be moved with the old wallet key. Recovery still works.</small>
+            {protectedList.length === 0 ? (
+              <p>No protected investors found yet.</p>
+            ) : (
+              <ul className="requests">
+                {protectedList.map(({ holder, status }) => (
+                  <li key={holder}>
+                    <span>
+                      <b>
+                        <code>{short(holder)}</code>
+                      </b>
+                      <small>
+                        {units7(status.balance)} {config.assetCode}
+                      </small>
+                    </span>
+                    {status.frozen ? (
+                      <span className="badge bad">Frozen</span>
+                    ) : (
+                      <button
+                        onClick={() => decide('Freezing', () => freezeHolder(session, holder))}
+                        disabled={!!busy}
+                      >
+                        Freeze
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {toFreeze.length > 1 && (
+              <button
+                className="primary"
+                disabled={!!busy}
+                onClick={() =>
+                  run('Freezing everyone', async () => {
+                    for (const { holder } of toFreeze) await freezeHolder(session, holder);
+                    await load(added);
+                  })
+                }
+              >
+                Freeze all ({toFreeze.length})
+              </button>
+            )}
+          </div>
         ) : (
           <div className="alert bad">
             <p>
@@ -444,6 +559,7 @@ function Dashboard({
                 void run('Declaring Q-Day', async () => {
                   await declareQDay(session);
                   setConfig(await loadConfig(session.relayer, config.contract));
+                  await load(added);
                 });
               }}
             >

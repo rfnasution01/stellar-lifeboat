@@ -37,16 +37,16 @@ No extension? Choose **Temporary wallet** when connecting. It is for testing onl
    Each rule turns green when it is met.
 3. Click **Create asset** and wait about a minute.
 4. A key file downloads. Drop it back in the box to confirm.
-5. Click **Copy invite link**.
+5. The dashboard opens on the **Invite** tab. Click **Copy invite link**.
 
 The issuer needs no wallet. Keep the key file and passphrase safe: **without them nobody can
-approve recoveries.** If you reload the tab, use **My asset** and drop the file again.
+approve recoveries.** If you reload the tab, use **My asset** and drop the file again. It then opens on **Requests**.
 
 ### 2. Investor: receive the asset (Old account)
 
 1. Open the invite link in a new tab. Click **Connect wallet** → **Varial (Freighter)** with the **Old** account.
 2. Click **Allow this wallet to receive GOLD** and approve in your wallet.
-3. In the issuer tab, under **Send GOLD**, paste the Old wallet address, enter an amount, and click **Send**.
+3. In the issuer tab, open **Send**, paste the Old wallet address, enter an amount, and click **Send**.
 4. In the investor tab, click **Refresh**. The balance appears.
 
 ### 3. Investor: protect the wallet
@@ -64,7 +64,7 @@ Keep the backup file and passphrase somewhere safe. **You need both, and the pas
 2. Open **Recover** and drop your backup file.
 3. Click **Allow this wallet to receive GOLD** and approve.
 4. Enter your backup passphrase, click **Request recovery**, and approve.
-5. In the issuer tab, click **Refresh**, check the request, and click **Approve**. (**Reject** says no.)
+5. In the issuer tab, open **Requests**, click **Refresh**, check the request, and click **Approve**. (**Reject** says no.)
 6. In the investor tab, click **Check again**. When the countdown ends, click **Receive my assets** and approve.
 
 The balance is now on the **New** account.
