@@ -80,9 +80,18 @@ happens, the issuer opens **Issuer** → **Emergency** and declares **Q-Day** (t
 - The issuer can **Freeze** protected investors, so a faked signature cannot move their balance.
 - Recovery then only accepts a new quantum-safe wallet.
 
-**Not finished:** the web app cannot create quantum-safe wallets for investors yet, so after Q-Day it
-explains this and sends the investor to their issuer. The full path (declare, freeze, recover to a
-quantum-safe wallet) only runs in the **Demo**.
+**Recovering after Q-Day (investor)**
+
+1. Open **Recover** and drop your backup file.
+2. Create a **quantum-safe wallet**: choose a passphrase and download the wallet file. Drop it back in to check it.
+3. Enter your backup passphrase and send the request. The issuer approves it.
+4. When the countdown ends, click **Receive my assets**.
+5. Open the **Quantum wallet** tab, drop the wallet file and your passphrase to see your balance and send assets out.
+
+Keep the wallet file and its passphrase safe. **Without them the assets cannot be used.**
+
+Limit: Stellar still checks network fees with ordinary signatures, so a normal wallet pays the fee. The
+quantum-safe wallet decides who may move the assets.
 
 ## Good to know
 

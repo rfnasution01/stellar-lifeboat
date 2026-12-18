@@ -26,7 +26,7 @@ import {
 import { pqKey, pqSign, type PqKey } from './pq';
 
 /** Contract code already uploaded to Testnet (see deployments/testnet.json). */
-const PQ_ACCOUNT_WASM = '4c0a6747d01e2dcc9ec9992ddde58fb3901f059d97dff990a47c72270c72b978';
+export const PQ_ACCOUNT_WASM = '4c0a6747d01e2dcc9ec9992ddde58fb3901f059d97dff990a47c72270c72b978';
 const RECOVERY_WASM = 'b7806046229e6a1878144422d7fbc1dda185711357ede7df4752399926a98591';
 /** Derived from a public label, so nobody knows its private key. */
 const CANARY = 'GCFX6F4W7NNEEY3G7S5ZMOKATZJSK6Y4CEUKSR552PECCWIFWMJEC6JT';
@@ -53,8 +53,8 @@ const fromHex = (hex: string) =>
   Uint8Array.from(hex.match(/../g)!.map((pair) => parseInt(pair, 16)));
 const salt = () => crypto.getRandomValues(new Uint8Array(32));
 
-async function deploy(
-  source: Keypair,
+export async function deploy(
+  source: Source,
   wasmHash: string,
   constructorArgs: Parameters<typeof Operation.createCustomContract>[0]['constructorArgs']
 ) {

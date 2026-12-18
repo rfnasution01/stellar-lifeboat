@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import DropZone from '../components/DropZone';
 import Icon from '../components/Icon';
+import QuantumWalletPanel from '../components/QuantumWalletPanel';
+import QuantumWalletSetup from '../components/QuantumWalletSetup';
 import Requirements from '../components/Requirements';
 import LoadingBar from '../components/LoadingBar';
 import { useSlowTask } from '../lib/slowTask';
@@ -45,7 +47,7 @@ interface Props {
 export default function Investor({ invite, wallet, onConnect, onWalletProblem }: Props) {
   const [contract, setContract] = useState(invite ?? '');
   const [config, setConfig] = useState<RecoveryConfig | null>(null);
-  const [tab, setTab] = useState<'protect' | 'recover'>('protect');
+  const [tab, setTab] = useState<'protect' | 'recover' | 'wallet'>('protect');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -168,7 +170,7 @@ export default function Investor({ invite, wallet, onConnect, onWalletProblem }:
             <p className="alert bad">Q-Day is on. New backups are closed for this asset.</p>
           )}
 
-          <div className="tabs" role="group" aria-label="What do you want to do?">
+          <div className="tabs three" role="group" aria-label="What do you want to do?">
             <button aria-pressed={tab === 'protect'} onClick={() => setTab('protect')}>
               <Icon name="shield" size={28} />
               Protect
@@ -177,9 +179,21 @@ export default function Investor({ invite, wallet, onConnect, onWalletProblem }:
               <Icon name="restore" size={28} />
               Recover
             </button>
+            <button aria-pressed={tab === 'wallet'} onClick={() => setTab('wallet')}>
+              <Icon name="key" size={28} />
+              Quantum wallet
+            </button>
           </div>
 
-          {tab === 'protect' ? (
+          {tab === 'wallet' ? (
+            <QuantumWalletPanel
+              key={wallet.address + config.contract}
+              wallet={wallet}
+              config={config}
+              busy={busy}
+              run={run}
+            />
+          ) : tab === 'protect' ? (
             <Protect
               key={wallet.address + config.contract}
               wallet={wallet}
@@ -454,6 +468,8 @@ function Recover({
   /** `null` while this wallet has no trustline for the asset. */
   const [mine, setMine] = useState<bigint | null>(null);
   const [recovered, setRecovered] = useState(false);
+  /** After Q-Day: the quantum-safe wallet created in this session. */
+  const [quantumAddress, setQuantumAddress] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const [fetching, setFetching] = useState(false);
 
@@ -462,12 +478,25 @@ function Recover({
     return () => window.clearInterval(timer);
   }, []);
 
+  /** Where the recovered assets go: a quantum-safe contract after Q-Day, otherwise this wallet. */
+  const receiverOf = useCallback(
+    (next: HolderStatus | null) => {
+      if (!config.qday) return wallet.address;
+      if (quantumAddress) return quantumAddress;
+      const requested = next?.request?.destination;
+      return requested?.startsWith('C') ? requested : null;
+    },
+    [config.qday, quantumAddress, wallet.address]
+  );
+
   const refresh = useCallback(
     async (holder: string) => {
-      setStatus(await holderStatus(wallet.source, config, holder));
-      setMine(await balanceOrNull(wallet.source, config, wallet.address));
+      const next = await holderStatus(wallet.source, config, holder);
+      setStatus(next);
+      const receiver = receiverOf(next);
+      setMine(receiver ? await balanceOrNull(wallet.source, config, receiver) : null);
     },
-    [wallet, config]
+    [wallet, config, receiverOf]
   );
 
   const pick = (picked: File) =>
@@ -492,7 +521,7 @@ function Recover({
   const request = () =>
     run('Sending your request', async () => {
       const key = await openBackup(file!, passphrase);
-      await requestRecovery(wallet.source, config, file!.holder, wallet.address, key);
+      await requestRecovery(wallet.source, config, file!.holder, receiverOf(status)!, key);
       await refresh(file!.holder);
     });
 
@@ -506,10 +535,9 @@ function Recover({
     run('Moving your balance', async () => {
       await executeRecovery(wallet.source, config, file!.holder);
       // Read the new balance first, so "done" never appears with a stale amount.
-      const [holder, received] = await Promise.all([
-        holderStatus(wallet.source, config, file!.holder),
-        balanceOrNull(wallet.source, config, wallet.address),
-      ]);
+      const holder = await holderStatus(wallet.source, config, file!.holder);
+      const receiver = receiverOf(holder);
+      const received = receiver ? await balanceOrNull(wallet.source, config, receiver) : null;
       setStatus(holder);
       setMine(received);
       setRecovered(true);
@@ -535,7 +563,8 @@ function Recover({
     });
 
   const pending = status.request;
-  const mineRequested = pending?.destination === wallet.address;
+  const receiver = receiverOf(status);
+  const mineRequested = receiver !== null && pending?.destination === receiver;
   // A few extra seconds because ledger time trails the browser clock.
   const wait = pending?.readyAt ? Math.ceil(pending.readyAt + 8 - now / 1000) : 0;
   const step = recovered ? 3 : mineRequested ? (pending!.readyAt === null ? 1 : 2) : 0;
@@ -555,7 +584,7 @@ function Recover({
               : amount(status.balance, config.assetCode)}
           </span>
           <span className="pill">
-            {short(file.holder)} → {short(wallet.address)}
+            {short(file.holder)} → {config.qday && !receiver ? 'quantum wallet' : short(receiver ?? wallet.address)}
           </span>
         </>
       )}
@@ -566,12 +595,7 @@ function Recover({
         {fetching ? 'Refreshing…' : 'Refresh'}
       </button>
 
-      {!recovered && config.qday ? (
-        <p className="alert warn">
-          Q-Day is on. From now on, assets can only move to a quantum-safe wallet, and this page
-          cannot create one yet. Please contact your issuer.
-        </p>
-      ) : !recovered && file.holder === wallet.address ? (
+      {!recovered && !config.qday && file.holder === wallet.address ? (
         <>
           <p>Connect your new wallet.</p>
           <button className="primary" onClick={onConnect}>
@@ -580,10 +604,20 @@ function Recover({
         </>
       ) : !recovered && !status.registered ? (
         <p className="alert warn">No backup is registered for that wallet.</p>
-      ) : !recovered && mine === null ? (
+      ) : !recovered && !config.qday && mine === null ? (
         <button className="primary" onClick={trust} disabled={!!busy}>
           Allow this wallet to receive {config.assetCode}
         </button>
+      ) : !recovered && config.qday && !receiver ? (
+        <QuantumWalletSetup
+          feePayer={wallet.source}
+          busy={busy}
+          run={run}
+          onReady={(address) => {
+            setQuantumAddress(address);
+            void run(' ', () => refresh(file.holder));
+          }}
+        />
       ) : (
         <>
           <Progress steps={['Request', 'Approval', 'Receive']} current={step} />
@@ -638,7 +672,11 @@ function Recover({
               <span className="success">
                 <Icon name="check" size={44} />
               </span>
-              <p>Recovered. Now protect this new wallet.</p>
+              <p>
+                {config.qday
+                  ? 'Recovered into your quantum-safe wallet. Open the Quantum wallet tab to use it.'
+                  : 'Recovered. Now protect this new wallet.'}
+              </p>
             </>
           )}
         </>
