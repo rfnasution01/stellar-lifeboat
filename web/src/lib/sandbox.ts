@@ -23,7 +23,9 @@ import {
   u64,
   type Source,
 } from './chain';
-import { pqKey, pqSign, type PqKey } from './pq';
+import { fromHex } from './backup';
+import { toStroops } from './format';
+import { RECOVERY_CONTEXT, pqKey, pqSign, type PqKey } from './pq';
 
 /** Contract code already uploaded to Testnet (see deployments/testnet.json). */
 export const PQ_ACCOUNT_WASM = '4c0a6747d01e2dcc9ec9992ddde58fb3901f059d97dff990a47c72270c72b978';
@@ -32,7 +34,7 @@ const RECOVERY_WASM = 'b7806046229e6a1878144422d7fbc1dda185711357ede7df475239992
 const CANARY = 'GCFX6F4W7NNEEY3G7S5ZMOKATZJSK6Y4CEUKSR552PECCWIFWMJEC6JT';
 
 export const DELAY_SECONDS = 30;
-export const AMOUNT = 1000n * 10_000_000n;
+export const AMOUNT = toStroops(1000n);
 
 export interface Sandbox {
   issuer: Keypair;
@@ -49,8 +51,6 @@ export interface Sandbox {
 
 export type Log = (label: string, hash?: string) => void;
 
-const fromHex = (hex: string) =>
-  Uint8Array.from(hex.match(/../g)!.map((pair) => parseInt(pair, 16)));
 const salt = () => crypto.getRandomValues(new Uint8Array(32));
 
 export async function deploy(
@@ -161,7 +161,7 @@ export async function createSandbox(log: Log, investor?: Source): Promise<Sandbo
 export async function registerBackup(box: Sandbox, log: Log) {
   const args = [addr(box.holder.publicKey()), bytes(box.backupKey.publicKey)];
   const message = await read(box.relayer, box.recovery, 'register_message', args);
-  const proof = bytes(pqSign(box.backupKey, message, 'LIFEBOAT-V1'));
+  const proof = bytes(pqSign(box.backupKey, message, RECOVERY_CONTEXT));
   const { hash } = await soroban(box.holder, call(box.recovery, 'register', [...args, proof]));
   log('Backup key registered', hash);
 }
@@ -177,7 +177,7 @@ export async function deployNewWallet(box: Sandbox, log: Log) {
 export async function signedRequest(box: Sandbox, destination: string, signer: PqKey) {
   const args = [addr(box.holder.publicKey()), addr(destination)];
   const message = await read(box.relayer, box.recovery, 'request_message', args);
-  return [...args, bytes(pqSign(signer, message, 'LIFEBOAT-V1'))];
+  return [...args, bytes(pqSign(signer, message, RECOVERY_CONTEXT))];
 }
 
 export async function balanceOf(box: Sandbox, owner: string): Promise<bigint> {

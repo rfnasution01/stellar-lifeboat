@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import LoadingBar from '../components/LoadingBar';
+import { STROOPS_PER_UNIT, short, tokens } from '../lib/format';
 import { useSlowTask } from '../lib/slowTask';
 import { addr, call, expectRejection, i128, pqCall, read, soroban } from '../lib/chain';
 import { pqKey } from '../lib/pq';
@@ -30,8 +31,6 @@ const STEPS: Array<{ id: Step; title: string }> = [
   { id: 'execute', title: 'Recover' },
 ];
 
-const short = (id: string) => `${id.slice(0, 5)}…${id.slice(-5)}`;
-const tbill = (stroops: bigint) => (Number(stroops) / 1e7).toLocaleString('en-US');
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export default function Demo() {
@@ -120,7 +119,7 @@ export default function Demo() {
         call(b.asset, 'transfer', [
           addr(b.holder.publicKey()),
           addr(b.issuerAccount),
-          i128(10_000_000n),
+          i128(STROOPS_PER_UNIT),
         ]),
         'Contract, #11'
       );
@@ -229,7 +228,7 @@ export default function Demo() {
           title="Investor's account"
           kind="Ed25519"
           id={sandbox?.holder.publicKey()}
-          balance={tbill(balances.old)}
+          balance={tokens(balances.old)}
           state={sandbox ? oldState : 'Not created'}
           tone={oldState === 'Active' ? 'ok' : oldState === 'Frozen' ? 'bad' : 'warn'}
         />
@@ -240,7 +239,7 @@ export default function Demo() {
           title="New wallet"
           kind="ML-DSA-65"
           id={wallet ?? undefined}
-          balance={tbill(balances.next)}
+          balance={tokens(balances.next)}
           state={step === 'done' ? 'Recovered' : wallet ? 'Waiting' : 'Not created'}
           tone={step === 'done' ? 'ok' : 'idle'}
         />
@@ -396,7 +395,7 @@ function Wallet(props: {
             target="_blank"
             rel="noreferrer"
           >
-            {short(props.id)} ↗
+            {short(props.id, 5)} ↗
           </a>
         )}
       </p>

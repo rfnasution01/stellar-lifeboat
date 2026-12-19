@@ -6,6 +6,10 @@ export interface PqKey {
   secretKey: Uint8Array;
 }
 
+/** Signing contexts. They must match `CONTEXT` in the contracts, or verification fails. */
+export const RECOVERY_CONTEXT = 'LIFEBOAT-V1';
+export const ACCOUNT_CONTEXT = 'LIFEBOAT-ACCOUNT-V1';
+
 export const pqKeyFromSeed = (seed: Uint8Array): PqKey => ml_dsa65.keygen(seed);
 
 export function pqKey(): PqKey {

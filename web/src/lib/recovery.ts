@@ -1,7 +1,7 @@
 // Reading and using an issuer's recovery contract as an investor.
-import { Asset, Operation, StrKey, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
-import { addr, bytes, call, classic, read, server, simulate, soroban, type Source } from './chain';
-import { pqSign, type PqKey } from './pq';
+import { Asset, Operation, StrKey, rpc, scValToNative } from '@stellar/stellar-sdk';
+import { addr, bytes, call, classic, instanceStorage, read, simulate, soroban, type Source } from './chain';
+import { RECOVERY_CONTEXT, pqSign, type PqKey } from './pq';
 
 export interface RecoveryConfig {
   contract: string;
@@ -56,19 +56,9 @@ export async function loadConfig(source: Source, contract: string): Promise<Reco
   if (!StrKey.isValidContract(contract)) throw new Error('That is not a contract ID (C…).');
   const missing = 'No Lifeboat recovery contract was found at this ID on Testnet.';
 
-  const entry = await server
-    .getContractData(contract, xdr.ScVal.scvLedgerKeyContractInstance())
-    .catch(() => {
-      throw new Error(missing);
-    });
-  const settings = new Map<string, unknown>();
-  // The SDK types this as a general ledger entry; it is a contract instance here.
-  const data = entry.val as unknown as {
-    contractData: { val: { instance: { storage: { key: xdr.ScVal; val: xdr.ScVal }[] } } };
-  };
-  for (const item of data.contractData.val.instance.storage) {
-    settings.set(String(scValToNative(item.key)[0]), scValToNative(item.val));
-  }
+  const settings = await instanceStorage(contract).catch(() => {
+    throw new Error(missing);
+  });
   const asset = settings.get('Asset');
   if (typeof asset !== 'string' || !settings.has('Delay')) throw new Error(missing);
 
@@ -136,7 +126,7 @@ export async function register(
 ) {
   const args = [addr(holder), bytes(key.publicKey)];
   const message = await read(source, config.contract, 'register_message', args);
-  const proof = bytes(pqSign(key, message, 'LIFEBOAT-V1'));
+  const proof = bytes(pqSign(key, message, RECOVERY_CONTEXT));
   return soroban(source, call(config.contract, 'register', [...args, proof])).catch((err) => {
     throw explain(err);
   });
@@ -152,7 +142,7 @@ export async function requestRecovery(
 ) {
   const args = [addr(holder), addr(destination)];
   const message = await read(feePayer, config.contract, 'request_message', args);
-  const signature = bytes(pqSign(key, message, 'LIFEBOAT-V1'));
+  const signature = bytes(pqSign(key, message, RECOVERY_CONTEXT));
   return soroban(feePayer, call(config.contract, 'request_recovery', [...args, signature])).catch(
     (err) => {
       if (String(err).includes('Crypto')) {

@@ -4,6 +4,7 @@ import DropZone from '../components/DropZone';
 import Icon from '../components/Icon';
 import Requirements from '../components/Requirements';
 import LoadingBar from '../components/LoadingBar';
+import { short, tokens } from '../lib/format';
 import { useSlowTask } from '../lib/slowTask';
 import { MIN_PASSPHRASE } from '../lib/backup';
 import {
@@ -26,8 +27,6 @@ import { loadConfig } from '../lib/recovery';
 
 type Run = (label: string, action: () => Promise<void>) => Promise<void>;
 
-const short = (id: string) => `${id.slice(0, 4)}…${id.slice(-4)}`;
-const units7 = (stroops: bigint | null) => (Number(stroops ?? 0n) / 1e7).toLocaleString('en-US');
 const inviteLink = (contract: string) =>
   `${window.location.origin}${window.location.pathname}#/investor?recovery=${contract}`;
 
@@ -386,7 +385,7 @@ function Dashboard({
                       <code>{short(holder)}</code> → <code>{short(request.destination)}</code>
                     </b>
                     <small>
-                      {units7(status.balance)} {config.assetCode}
+                      {tokens(status.balance)} {config.assetCode}
                       {request.objected && ' · old wallet objected'}
                     </small>
                   </span>
@@ -514,7 +513,7 @@ function Dashboard({
                         <code>{short(holder)}</code>
                       </b>
                       <small>
-                        {units7(status.balance)} {config.assetCode}
+                        {tokens(status.balance)} {config.assetCode}
                       </small>
                     </span>
                     {status.frozen ? (

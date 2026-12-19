@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { StrKey } from '@stellar/stellar-sdk';
+import { short, tokens } from '../lib/format';
 import type { PqKey } from '../lib/pq';
 import type { RecoveryConfig } from '../lib/recovery';
 import {
@@ -19,9 +20,6 @@ interface Props {
   busy: string | null;
   run: (label: string, action: () => Promise<void>) => Promise<void>;
 }
-
-const short = (id: string) => `${id.slice(0, 4)}…${id.slice(-4)}`;
-const tokens = (stroops: bigint | null) => (Number(stroops ?? 0n) / 1e7).toLocaleString('en-US');
 
 /** Open a quantum wallet file, see what it holds, and send assets out of it. */
 export default function QuantumWalletPanel({ wallet, config, busy, run }: Props) {

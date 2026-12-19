@@ -12,7 +12,7 @@ import {
   scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
-import { pqSign, type PqKey } from './pq';
+import { ACCOUNT_CONTEXT, pqSign, type PqKey } from './pq';
 
 const PASSPHRASE = Networks.TESTNET;
 /** A wallet that signs outside this app, such as a browser extension. */
@@ -135,7 +135,7 @@ export async function pqCall(
       authorizeEntry(
         entry,
         async (_preimage, payload) => ({
-          signatureScVal: bytes(pqSign(key, payload, 'LIFEBOAT-ACCOUNT-V1')),
+          signatureScVal: bytes(pqSign(key, payload, ACCOUNT_CONTEXT)),
           address: account,
         }),
         validUntil,
@@ -146,4 +146,19 @@ export async function pqCall(
   );
   // Simulated again with the signature attached, so ML-DSA verification is budgeted.
   return soroban(feePayer, call(contract, fn, args, auth));
+}
+
+/** The key/value pairs in a contract's instance storage, as plain JS values. */
+export async function instanceStorage(contract: string): Promise<Map<string, unknown>> {
+  const entry = await server.getContractData(contract, xdr.ScVal.scvLedgerKeyContractInstance());
+  // The SDK types this as a general ledger entry; it is a contract instance here.
+  const data = entry.val as unknown as {
+    contractData: { val: { instance: { storage: { key: xdr.ScVal; val: xdr.ScVal }[] } } };
+  };
+  const storage = new Map<string, unknown>();
+  for (const item of data.contractData.val.instance.storage ?? []) {
+    const key = scValToNative(item.key);
+    storage.set(String(Array.isArray(key) ? key[0] : key), scValToNative(item.val));
+  }
+  return storage;
 }

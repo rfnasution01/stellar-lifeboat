@@ -17,9 +17,9 @@ export interface BackupFile {
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
-const toHex = (value: Uint8Array) =>
+export const toHex = (value: Uint8Array) =>
   Array.from(value, (b) => b.toString(16).padStart(2, '0')).join('');
-const fromHex = (hex: string): Bytes =>
+export const fromHex = (hex: string): Bytes =>
   new Uint8Array((hex.match(/../g) ?? []).map((pair) => parseInt(pair, 16)));
 const random = (length: number): Bytes => crypto.getRandomValues(new Uint8Array(length));
 
@@ -77,23 +77,39 @@ export async function createBackup(contract: string, holder: string, passphrase:
   return { file, key: pqKeyFromSeed(seed) };
 }
 
-export function parseBackup(text: string): BackupFile {
-  let data: Partial<BackupFile>;
+/**
+ * Parses a key file and checks its type, version and required fields, so every file kind
+ * (backup, issuer, wallet) shares one reader and one error.
+ */
+export function parseSealedFile<T extends Sealed & { type: string; version: 1 }>(
+  text: string,
+  type: T['type'],
+  required: (keyof T)[],
+  notFound: string
+): T {
+  let data: Partial<T>;
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error('This is not a Lifeboat backup file.');
+    throw new Error(notFound);
   }
-  const complete = data.contract && data.holder && data.salt && data.iv && data.seed;
-  if (data.type !== 'lifeboat-backup' || data.version !== 1 || !complete) {
-    throw new Error('This is not a Lifeboat backup file.');
-  }
-  return data as BackupFile;
+  const complete = [...required, 'salt', 'iv', 'seed'].every((field) => data[field as keyof T]);
+  if (data.type !== type || data.version !== 1 || !complete) throw new Error(notFound);
+  return data as T;
 }
 
-export async function openBackup(file: BackupFile, passphrase: string): Promise<PqKey> {
+/** Decrypts a key file's seed and derives the ML-DSA key from it. */
+export async function openKey(file: Sealed, passphrase: string): Promise<PqKey> {
   return pqKeyFromSeed(await openSeed(file, passphrase));
 }
+
+export const parseBackup = (text: string) =>
+  parseSealedFile<BackupFile>(
+    text,
+    'lifeboat-backup',
+    ['contract', 'holder'],
+    'This is not a Lifeboat backup file.'
+  );
 
 export function downloadJson(data: object, name: string) {
   const url = URL.createObjectURL(

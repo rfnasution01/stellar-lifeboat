@@ -1,7 +1,8 @@
 // The issuer's side: create a recoverable asset, then review what investors ask for.
 import { Keypair, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
-import { downloadJson, openSeed, sealSeed, type Sealed } from './backup';
-import { addr, call, fund, i128, pqCall, server, soroban } from './chain';
+import { downloadJson, openKey, parseSealedFile, sealSeed, type Sealed } from './backup';
+import { addr, call, fund, i128, instanceStorage, pqCall, server, soroban } from './chain';
+import { toStroops } from './format';
 import { pqKeyFromSeed, type PqKey } from './pq';
 import {
   explain,
@@ -70,35 +71,22 @@ export async function createAsset(
 export const downloadIssuerFile = (file: IssuerFile) =>
   downloadJson(file, `lifeboat-issuer-${file.code}.json`);
 
-export function parseIssuerFile(text: string): IssuerFile {
-  let data: Partial<IssuerFile>;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new Error('This is not an issuer key file.');
-  }
-  const complete = data.contract && data.code && data.salt && data.iv && data.seed;
-  if (data.type !== 'lifeboat-issuer' || data.version !== 1 || !complete) {
-    throw new Error('This is not an issuer key file.');
-  }
-  return data as IssuerFile;
-}
+export const parseIssuerFile = (text: string) =>
+  parseSealedFile<IssuerFile>(
+    text,
+    'lifeboat-issuer',
+    ['contract', 'code'],
+    'This is not an issuer key file.'
+  );
 
 /** Checks the key against the issuer account on-chain before trusting the file. */
 export async function signIn(file: IssuerFile, passphrase: string): Promise<IssuerSession> {
-  const key = pqKeyFromSeed(await openSeed(file, passphrase));
+  const key = await openKey(file, passphrase);
   const relayer = await newRelayer();
   const config = await loadConfig(relayer, file.contract);
 
-  const entry = await server.getContractData(
-    config.issuer,
-    xdr.ScVal.scvLedgerKeyContractInstance()
-  );
-  const data = entry.val as unknown as {
-    contractData: { val: { instance: { storage: { val: xdr.ScVal }[] } } };
-  };
-  const onChain: Uint8Array = scValToNative(data.contractData.val.instance.storage[0].val);
-  if (onChain.join() !== key.publicKey.join()) {
+  const onChain = (await instanceStorage(config.issuer)).get('PublicKey') as Uint8Array | undefined;
+  if (!onChain || onChain.join() !== key.publicKey.join()) {
     throw new Error('This key does not control that asset.');
   }
   return { key, relayer, config };
@@ -159,6 +147,6 @@ export const freezeHolder = (session: IssuerSession, holder: string) =>
   );
 
 export const send = (session: IssuerSession, to: string, units: bigint) =>
-  act(session, 'mint', [addr(to), i128(units * 10_000_000n)]);
+  act(session, 'mint', [addr(to), i128(toStroops(units))]);
 
 export const declareQDay = (session: IssuerSession) => act(session, 'declare_qday', []);

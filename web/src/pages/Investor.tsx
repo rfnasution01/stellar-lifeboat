@@ -5,11 +5,12 @@ import QuantumWalletPanel from '../components/QuantumWalletPanel';
 import QuantumWalletSetup from '../components/QuantumWalletSetup';
 import Requirements from '../components/Requirements';
 import LoadingBar from '../components/LoadingBar';
+import { short, tokens } from '../lib/format';
 import { useSlowTask } from '../lib/slowTask';
 import {
   createBackup,
   downloadBackup,
-  openBackup,
+  openKey,
   parseBackup,
   MIN_PASSPHRASE,
   type BackupFile,
@@ -33,9 +34,7 @@ import { WalletSetupNeeded, type Wallet } from '../lib/wallet';
 /** Runs one action at a time and keeps the message of whatever failed. */
 type Run = (label: string, action: () => Promise<void>) => Promise<void>;
 
-const short = (id: string) => `${id.slice(0, 4)}…${id.slice(-4)}`;
-const amount = (stroops: bigint | null, code: string) =>
-  `${(Number(stroops ?? 0n) / 1e7).toLocaleString('en-US')} ${code}`;
+const amount = (stroops: bigint | null, code: string) => `${tokens(stroops)} ${code}`;
 
 interface Props {
   invite: string | null;
@@ -304,7 +303,7 @@ function Protect({ wallet, config, busy, run, onRefreshConfig }: FlowProps) {
   // Registration cannot be replaced, so prove the saved file opens before using it.
   const confirm = (file: File) =>
     run('Checking the file', async () => {
-      const key = await openBackup(parseBackup(await file.text()), passphrase);
+      const key = await openKey(parseBackup(await file.text()), passphrase);
       if (key.publicKey.join() !== created!.key.publicKey.join()) {
         throw new Error('Wrong file. Choose the one you just downloaded.');
       }
@@ -520,7 +519,7 @@ function Recover({
 
   const request = () =>
     run('Sending your request', async () => {
-      const key = await openBackup(file!, passphrase);
+      const key = await openKey(file!, passphrase);
       await requestRecovery(wallet.source, config, file!.holder, receiverOf(status)!, key);
       await refresh(file!.holder);
     });

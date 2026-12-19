@@ -1,13 +1,21 @@
-import { useEffect, useState } from 'react';
-import ConnectDialog from './components/ConnectDialog';
-import WalletHelp from './components/WalletHelp';
-import Demo from './pages/Demo';
-import Home from './pages/Home';
-import Investor from './pages/Investor';
-import Issuer from './pages/Issuer';
-import { connectFreighter, temporaryWallet, WalletSetupNeeded, type Wallet } from './lib/wallet';
+import { Suspense, lazy, useEffect, useState } from "react";
+import ConnectDialog from "./components/ConnectDialog";
+import WalletHelp from "./components/WalletHelp";
+import Home from "./pages/Home";
+import { short } from "./lib/format";
+import {
+  connectFreighter,
+  temporaryWallet,
+  WalletSetupNeeded,
+  type Wallet,
+} from "./lib/wallet";
 
-const REPO = 'https://github.com/rfnasution01/stellar-lifeboat';
+// The heavy pages (Stellar SDK, post-quantum crypto) load only when opened.
+const Demo = lazy(() => import("./pages/Demo"));
+const Investor = lazy(() => import("./pages/Investor"));
+const Issuer = lazy(() => import("./pages/Issuer"));
+
+const REPO = "https://github.com/rfnasution01/stellar-lifeboat";
 
 /** Hash routes, so a static host needs no rewrite rules. */
 function useRoute() {
@@ -17,17 +25,17 @@ function useRoute() {
       setHash(window.location.hash);
       window.scrollTo(0, 0);
     };
-    window.addEventListener('hashchange', onChange);
-    return () => window.removeEventListener('hashchange', onChange);
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
   }, []);
-  const [path, query = ''] = hash.replace(/^#/, '').split('?');
-  return { path: path || '/', query: new URLSearchParams(query) };
+  const [path, query = ""] = hash.replace(/^#/, "").split("?");
+  return { path: path || "/", query: new URLSearchParams(query) };
 }
 
 const LINKS = [
-  { path: '/investor', label: 'My assets' },
-  { path: '/issuer', label: 'Issuer' },
-  { path: '/demo', label: 'How it works' },
+  { path: "/investor", label: "My assets" },
+  { path: "/issuer", label: "Issuer" },
+  { path: "/demo", label: "How it works" },
 ];
 
 export default function App() {
@@ -36,7 +44,7 @@ export default function App() {
   const [picking, setPicking] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [help, setHelp] = useState<WalletSetupNeeded['reason'] | null>(null);
+  const [help, setHelp] = useState<WalletSetupNeeded["reason"] | null>(null);
 
   const openPicker = () => {
     setError(null);
@@ -84,29 +92,31 @@ export default function App() {
           </nav>
           <span className="chip">Testnet</span>
           <button className="connect" onClick={openPicker}>
-            {wallet
-              ? `${wallet.address.slice(0, 4)}…${wallet.address.slice(-4)}`
-              : 'Connect wallet'}
+            {wallet ? short(wallet.address) : "Connect wallet"}
           </button>
         </div>
       </header>
 
-      {path === '/investor' ? (
-        <Investor
-          invite={query.get('recovery')}
-          wallet={wallet}
-          onConnect={openPicker}
-          onWalletProblem={setHelp}
-        />
-      ) : path === '/issuer' ? (
-        <Issuer />
-      ) : path === '/demo' ? (
-        <Demo />
-      ) : (
-        <Home />
-      )}
+      <Suspense fallback={<main className="page" aria-busy="true" />}>
+        {path === "/investor" ? (
+          <Investor
+            invite={query.get("recovery")}
+            wallet={wallet}
+            onConnect={openPicker}
+            onWalletProblem={setHelp}
+          />
+        ) : path === "/issuer" ? (
+          <Issuer />
+        ) : path === "/demo" ? (
+          <Demo />
+        ) : (
+          <Home />
+        )}
+      </Suspense>
 
-      <footer className="site-footer">Testnet only and unaudited. Not for real assets.</footer>
+      <footer className="site-footer">
+        Testnet only and unaudited. Not for real assets.
+      </footer>
 
       {picking && (
         <ConnectDialog
