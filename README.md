@@ -11,11 +11,11 @@ ever lost or stolen, the backup brings the assets home, with the issuer's approv
 window in between. And because the backup is **quantum-safe**, it keeps working even on the day today's
 wallet signatures can be forged.
 
-**Live app: https://stellar-lifeboat.vercel.app**
+**Live app: https://stellar-lifeboat.vercel.app** · **Demo video (5 min): https://youtu.be/HImgkvHvCQM**
 
 > Test network only. Not audited. Please do not use it with real money.
 
-**Jump to:** [Try it in 2 minutes](#try-it-in-2-minutes) · [Test the full flow](#test-the-full-flow-step-by-step) · [Test Q-Day](#test-q-day-the-quantum-emergency) · [Proof on-chain](#proof-on-the-test-network) · [Honest limits](#honest-limits) · [Run it yourself](#run-it-yourself)
+**Jump to:** [Watch the demo](https://youtu.be/HImgkvHvCQM) · [Try it in 2 minutes](#try-it-in-2-minutes) · [Test the full flow](#test-the-full-flow-step-by-step) · [Test Q-Day](#test-q-day-the-quantum-emergency) · [Proof on-chain](#proof-on-the-test-network) · [Honest limits](#honest-limits) · [Run it yourself](#run-it-yourself)
 
 ---
 
