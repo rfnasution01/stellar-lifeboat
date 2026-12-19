@@ -1,6 +1,6 @@
 // Deploys Lifeboat to Stellar Testnet and runs the whole recovery flow with fresh keys.
 // Build the contracts first: `stellar contract build`
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { ed25519 } from '@noble/curves/ed25519';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa';
@@ -150,6 +150,14 @@ async function deploy(label, source, wasmHash, constructorArgs) {
 }
 
 // --- Flow -------------------------------------------------------------------
+
+// Fail before spending any Friendbot funds if the contracts have not been built.
+for (const file of ['lifeboat_pq_account.wasm', 'lifeboat_recovery.wasm']) {
+  if (!existsSync(new URL(`target/wasm32v1-none/release/${file}`, root))) {
+    console.error(`Missing ${file}. Build the contracts first, from the repo root:\n\n  stellar contract build\n`);
+    process.exit(1);
+  }
+}
 
 console.log('Funding fresh Testnet accounts...');
 const issuer = Keypair.random();
